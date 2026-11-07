@@ -1,0 +1,13 @@
+<style id="ilmpire-v28-art">
+/* Polished voxel role-playing HUD, without replacing existing accessible controls */
+:root{--ink:#f8f6e7;--muted:#bfd4c5;--accent:#e4cc8d}
+.modal-card,.identity,.resource-hud,.frontier-status{box-shadow:0 16px 42px #081b1473,inset 0 1px 0 #f0edc72a}
+.modal-card{border-color:#d5ca9366;background:linear-gradient(140deg,#19362fe9,#122a26f5)}
+.v25-bar-slot{box-shadow:inset 0 1px 0 #eae6be48,0 4px 12px #0d1c1480;border:1px solid #8fac80a3!important;transition:transform .12s,box-shadow .12s}
+.v25-bar-slot.active{box-shadow:0 0 0 2px #ead69e,0 5px 19px #ffcf6973!important;transform:translateY(-3px)}
+.v25-item-art,.v24-material-icon{font-size:24px!important;filter:drop-shadow(0 3px 2px #081911);image-rendering:pixelated}
+.v28-cinematic-settings{margin-top:12px;padding:13px;border:1px solid #b7c9977f;background:linear-gradient(145deg,#304839c7,#162c27e8);border-radius:12px;color:#f2f3d8}
+.v28-setting-head{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.09em;margin:0 0 9px}.v28-glow{color:#ffd578;font-size:18px;text-shadow:0 0 10px #ffd578}
+.v28-cinematic-settings label{display:flex;justify-content:space-between;align-items:center;font-size:11px;margin:9px 0;gap:7px}.v28-cinematic-settings input{accent-color:#d6ed9a;width:17px;height:17px}
+.v28-cinematic-settings small{display:block;line-height:1.55;color:#c6d4c6;font-size:10px}.v28-cinematic-settings #v28RayStatus{margin-top:10px;font:700 10px ui-monospace,monospace;color:#f3dca9}
+</style>

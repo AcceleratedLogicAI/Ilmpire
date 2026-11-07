@@ -1,0 +1,199 @@
+</head>
+<body>
+<section id="v31Home" aria-label="Ilmpire home screen"><div class="v31-home-content">
+ <div class="v31-home-brand"><span class="v31-brand-emblem">♜</span><div><strong>ILMPIRE</strong><small>SOVEREIGN FRONTIER · VOXEL REALMS</small></div></div>
+ <div class="v31-kicker">A REALM OF YOUR OWN</div><h1 class="v31-home-title">Choose your <em>destiny.</em></h1>
+ <p class="v31-home-intro">Build an empire in one of three independent online worlds, or step into the Arena for fast-paced player battles. Each realm has its own players and progression.</p>
+ <div class="v31-realm-grid">
+  <button class="v31-world-card v31-frontier" data-v31-world="frontier" type="button"><span class="v31-card-icon">🌲</span><span class="v31-card-kicker">WORLD I · ESTABLISHED</span><h2>The Frontier</h2><p>Enter the main persistent multiplayer world. Gather, build, explore and form alliances.</p><span class="v31-card-action">ENTER WORLD <span>↗</span></span></button>
+  <button class="v31-world-card v31-crystal" data-v31-world="crystal" type="button"><span class="v31-card-icon">❖</span><span class="v31-card-kicker">WORLD II · FRESH REALM</span><h2>Crystal Wilds</h2><p>A separate world to begin a new empire. Its players and server-side progress are independent.</p><span class="v31-card-action">ENTER WORLD <span>↗</span></span></button>
+  <button class="v31-world-card v31-ember" data-v31-world="ember" type="button"><span class="v31-card-icon">✹</span><span class="v31-card-kicker">WORLD III · FRESH REALM</span><h2>Ember Dominion</h2><p>Choose another independent persistent realm with a fresh economy and competition.</p><span class="v31-card-action">ENTER WORLD <span>↗</span></span></button>
+ </div>
+ <button class="v31-arena-card" type="button" data-v31-world="arena"><span class="v31-card-icon">⚔</span><span style="flex:1"><strong>THE ARENA · QUICK MATCH</strong><small>Fight other players · server-validated hits · first to 10 eliminations or 3 minutes</small></span><span class="v31-arena-cta">JOIN MATCH ↗</span></button>
+ <div class="v31-home-footer"><label>CALL SIGN <input id="v31Callsign" type="text" maxlength="20" value="Hero" autocomplete="nickname" aria-label="Player name"></label><div><button id="v31SoloPlay" type="button">✦ PLAY OFFLINE</button> <button id="v31MenuHelp" type="button">? HOW TO PLAY</button></div><span class="v31-home-message" id="v31ConnectMessage" role="status">Choose a realm to begin.</span></div>
+ <div id="v31HelpPanel" hidden>WASD to move · mouse to aim · click to attack · 1–7 to change weapons · M map · B barracks. In Arena, click or press R to attack nearby opponents. The world is multiplayer when connected; offline practice never sends gameplay to the server. Each online world uses an isolated Cloudflare room.</div>
+ </div></section>
+ <button type="button" id="v31ReturnHome" title="Return to main menu">⌂ HOME</button><div id="v31ModeHud" hidden><span id="v31ModeText"></span></div>
+ <section id="v31ArenaHud" aria-label="Arena match scoreboard" hidden><div class="v31-arena-head"><div><div class="v31-arena-kicker">⚔ ILMPIRE ARENA</div><div class="v31-arena-info" id="v31ArenaRounds">MATCHMAKING · NEED TWO PLAYERS</div></div><div style="text-align:right"><div class="v31-arena-time" id="v31ArenaTimer">03:00</div><div class="v31-arena-info" id="v31ArenaPlayers">0 / 8 PLAYERS</div></div></div><div class="v31-arena-health-bar"><i id="v31ArenaHealthFill"></i></div><div class="v31-arena-info" id="v31ArenaHealth" style="margin-top:4px">100 HP</div><div class="v31-arena-player-list" id="v31ArenaScores">Waiting for players…</div><div class="v31-arena-hint">Move WASD · click or R to fight · first to 10 eliminations wins · 3 minute rounds</div><button class="v31-arena-exit" type="button" id="v31ArenaExit">EXIT ARENA</button></section>
+ <div id="v31ArenaBanner" role="status"></div><div id="v31ArenaHitMarker">✕</div>
+
+<div class="v21-stage-mark">ILMPIRE V31 · ARENA EDITION · 3D</div>
+<a class="v21-stage-link" href="https://ilmpire-v21-staging.acceleratedlogicai.workers.dev/demo" target="_blank" rel="noopener noreferrer" title="Open server-authoritative test engine">500-TILE SERVER TEST ↗</a>
+<main class="game-shell" id="stage">
+  <div id="v11RaidHud" class="v11-raid" role="status" aria-live="off" hidden></div>
+  <canvas id="game" tabindex="0" role="application" aria-label="Ilmpire practice world. WASD move relative to the camera. Middle mouse drag or Z/C orbit. Mouse wheel zoom. Aim and punch resources to gather. Click a soldier to select; right-click to move. M opens the map. While placing a barracks, arrows move the preview, Enter builds, and Escape cancels."></canvas>
+  <header class="topbar">
+    <div class="identity glass"><span class="brand-icon" aria-hidden="true">✚</span><div class="brand-text"><strong>ILMPIRE</strong><span id="netBadge"><i></i> OFFLINE</span></div></div>
+    <nav class="quick-actions" aria-label="Game menus">
+      <button id="openMap" class="glass quick-button" type="button" aria-label="Open map (M)" title="Map (M)"><span aria-hidden="true">▧</span><b>MAP</b><kbd>M</kbd></button>
+      <button id="openBarracks" class="glass quick-button" type="button" aria-label="Open barracks (B)" title="Barracks (B)"><span aria-hidden="true">⌂</span><b>BARRACKS</b><kbd>B</kbd></button>
+      <button id="openSocial" class="glass quick-button" type="button" title="Empire and chat (T)"><span aria-hidden="true">♛</span><b>EMPIRE</b><kbd>T</kbd></button>
+      <button id="openOnline" class="glass quick-button" type="button" aria-label="Online world" title="Online world"><span aria-hidden="true">◉</span><b>ONLINE</b></button>
+      <button id="openSettings" class="glass quick-button icon-button" type="button" aria-label="Open settings" title="Settings"><span aria-hidden="true">⚙</span></button>
+    </nav>
+  </header>
+  <section class="glass resource-hud" id="resourceHud" aria-label="Your resources">
+    <div class="resource"><span class="res-icon wood">✦</span><span class="res-label">WOOD</span><strong id="res-wood">10</strong></div>
+    <div class="resource"><span class="res-icon stone">◆</span><span class="res-label">STONE</span><strong id="res-stone">0</strong></div>
+    <div class="resource"><span class="res-icon scrap">▤</span><span class="res-label">SCRAP</span><strong id="res-scrap">7</strong></div>
+    <div class="resource"><span class="res-icon metal">⬟</span><span class="res-label">METAL</span><strong id="res-metal">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#58d7f5">❖</span><span class="res-label">AQUITE</span><strong id="res-aquite">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#ff775e">◆</span><span class="res-label">LAVITE</span><strong id="res-lavite">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#f7c965">✺</span><span class="res-label">SOLAR GOLD</span><strong id="res-solargold">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#b6dbff">❄</span><span class="res-label">CRYO</span><strong id="res-cryo">0</strong></div>
+
+    <div class="resource"><span class="res-icon" style="background:#7fee9b">✿</span><span class="res-label">HERBS</span><strong id="res-herbs">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#e4c5fd">◈</span><span class="res-label">QUARTZ</span><strong id="res-quartz">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#b98eb3">◆</span><span class="res-label">OBSIDIAN</span><strong id="res-obsidian">0</strong></div>
+    <div class="resource"><span class="res-icon" style="background:#ffe099">✺</span><span class="res-label">RELIC</span><strong id="res-relic">0</strong></div>
+  </section>
+  <div class="glass location-hud" id="locationHud">PRACTICE FIELD</div>
+  <div class="glass terrain-hud" id="terrainHud" aria-live="off">◈ DRY GROUND</div>
+  <div class="glass level-hud" id="levelHud">LV 1 · 0/120 XP · 0/25 TERRITORIES</div>
+  <div class="glass capture-hud" id="captureHud" hidden><strong id="captureText">CLAIMING · 0/5s</strong><div class="capture-track"><i id="captureFill"></i></div></div>
+  <div class="glass test-chip" id="testModeChip" hidden>H TEST MODE · ∞ MATERIALS</div>
+  <div class="notice glass" id="notice" aria-live="polite" hidden></div>
+  <div class="interaction glass" id="interaction" hidden><strong id="interactionTitle"></strong><span id="interactionSub"></span></div>
+  <div class="glass controls-hint" id="hintsHud"><span><kbd>WASD</kbd> MOVE</span><span><kbd>CLICK / SPACE</kbd> PUNCH &amp; GATHER</span><span><kbd>M</kbd> MAP</span><span><kbd>H</kbd> ∞ MATERIALS</span><span>STAND ON ◇ TO CLAIM</span><span>MMB DRAG ORBIT · WHEEL ZOOM · Z / C ROTATE</span></div>
+  <section class="glass orders-hud" id="ordersHud" aria-label="Selected troop orders" hidden>
+    <div class="selected-label"><span class="selected-dot"></span><strong id="selectedCount">0 SELECTED</strong></div>
+    <button type="button" data-order="move">Move to…</button><button type="button" data-order="follow">Follow</button><button type="button" data-order="hold">Hold</button><button type="button" data-order="deselect" class="subtle-button">Deselect</button>
+  </section>
+  <div class="touch-controls"><div id="joystick" aria-label="Movement joystick" role="group"><div id="stick"></div></div><button type="button" class="punch-button" id="punch" aria-label="Punch">PUNCH</button></div>
+  <section class="glass placement-hud" id="placementHud" aria-labelledby="placementTitle" hidden>
+    <div class="placement-copy"><strong id="placementTitle">PLACE BARRACKS</strong><span>Click or tap the field to choose a site, then Build. Green is clear; red is blocked. Arrows move the preview.</span></div>
+    <div class="placement-status" id="placementStatus" aria-live="polite"></div>
+    <div class="placement-actions"><div class="placement-pan" aria-label="Pan view"><span>VIEW</span>
+      <button type="button" data-pan="left" aria-label="Pan view left">←</button><button type="button" data-pan="up" aria-label="Pan view up">↑</button><button type="button" data-pan="down" aria-label="Pan view down">↓</button><button type="button" data-pan="right" aria-label="Pan view right">→</button>
+    </div><button type="button" id="confirmBuild">Build here</button><button type="button" id="cancelPlacement">Cancel</button></div>
+  </section>
+
+  <section class="overlay" id="mapModal" role="dialog" aria-modal="true" aria-labelledby="mapTitle" hidden>
+    <div class="modal-card map-card glass"><div class="modal-head"><div><p class="eyebrow">TACTICAL VIEW</p><h1 id="mapTitle">World map</h1></div><button class="close" type="button" data-close="mapModal" aria-label="Close map">✕</button></div>
+      <p class="modal-copy" id="mapInstruction">Select your soldiers first, then click or tap a destination to send them there. They travel there physically.</p>
+      <div class="map-frame"><canvas id="mapCanvas" tabindex="0" role="application" aria-label="World map with rivers, lakes, bridges, territory and troop routes. Click or tap to choose a troop destination."></canvas></div>
+      <div class="map-footer"><span class="map-legend"><i class="legend-player"></i> Your Hero <i class="legend-unit"></i> Your troops <i class="legend-other"></i> Other players <i style="background:#f0444a"></i> Hostile red pings</span><strong id="mapSelection">No troops selected</strong></div>
+      <div class="map-buttons" id="mapOrderButtons"><button type="button" data-order="selectAll">Select all troops</button><button type="button" data-order="deselect">Deselect</button><button type="button" data-close="mapModal">Close map</button></div>
+      <p class="tiny">World area expanded 10×. White diamonds are neutral territories; green is yours. Hover over crystals and outposts. Your central territories and resources remain in their original locations.</p>
+    </div>
+  </section>
+
+  <section class="overlay" id="barracksModal" role="dialog" aria-modal="true" aria-labelledby="barracksTitle" hidden>
+    <div class="modal-card glass"><div class="modal-head"><div><p class="eyebrow">YOUR BUILDING &amp; TROOPS</p><h1 id="barracksTitle">Barracks</h1></div><button class="close" type="button" data-close="barracksModal" aria-label="Close barracks">✕</button></div>
+      <p class="modal-copy" id="barracksNote">Gather materials and choose a site to build your barracks.</p>
+      <div id="buildPanel">
+        <div class="unit-card"><div class="unit-avatar building-avatar" aria-hidden="true">⌂</div><div><strong>Build a barracks</strong><small>Choose an open site near your Hero</small></div></div>
+        <div class="costs"><span>20 WOOD</span><span>10 STONE</span><span>2 SEC</span></div>
+        <button type="button" class="primary-button" id="placeBuild">Place barracks in the world <span>↗</span></button>
+        <div class="train-status" id="buildStatus" aria-live="polite"></div><div class="training-track" id="buildTrack" hidden><i id="buildProgress"></i></div>
+        <button type="button" class="text-button" id="cancelBuild" hidden>Cancel construction &amp; refund</button>
+      </div>
+      <div id="trainingPanel" hidden>
+        <div class="unit-card"><div class="unit-avatar" aria-hidden="true"><span></span></div><div><strong>Basic soldier</strong><small>Waits inside until ordered · movement only</small></div><span class="unit-count" id="unitCount">0 / 8</span></div>
+        <div class="costs"><span id="troopCost">10 WOOD · 7 SCRAP</span><span>0.8 SEC</span><span id="insideCount">0 INSIDE</span></div>
+        <label class="text-label" for="troopType">RECRUIT UNIT</label>
+        <select id="troopType" class="troop-select"><option value="standard">Standard Soldier</option><option value="scout">Speed Scout</option><option value="shield">Shield Soldier</option><option value="aqua">Aqua Guard · Aquite</option><option value="lava">Lava Guard · Lavite</option><option value="sun">Sun Scout · Solar-Gold</option><option value="frost">Frost Guard · Cryo</option><option value="archer">Archer · Archery Range</option><option value="firearcher">Fire Archer · Lavite</option><option value="frostarcher">Frost Archer · Cryo</option></select>
+        <p class="tiny" id="troopDescription">Balanced basic infantry</p>
+        <button type="button" class="primary-button" id="train">Train soldier <span>＋</span></button>
+        <div class="train-status" id="trainStatus" aria-live="polite">Ready to train</div><div class="training-track" id="trainingTrack" hidden><i id="trainingProgress"></i></div>
+        <button type="button" class="text-button" id="cancelTrain" hidden>Cancel training &amp; refund</button>
+      </div>
+      <div class="divider"></div><h2>Frontier field guide</h2>
+      <p class="tiny"><strong>Aquite</strong> grows along the forest creeks and trains Aqua Guards. <strong>Lavite</strong> appears near lava formations. <strong>Solar-Gold</strong> is hidden in the desert. <strong>Cryo-Crystals</strong> lie in glacial regions. Capture neutral territory crystals by standing on their pedestal for five seconds.</p>
+      <div class="divider"></div><h2>Troop orders</h2><div class="order-grid"><button type="button" data-order="selectAll">Select all</button><button type="button" data-order="deselect">Deselect</button><button type="button" data-order="move">Move to…</button><button type="button" data-order="follow">Follow</button><button type="button" data-order="hold">Hold</button><button type="button" data-order="defend">Defend Crystal</button><button type="button" data-order="patrol">Patrol to…</button><button type="button" data-order="attackMove">Attack-Move</button><button type="button" data-order="retreat">Retreat</button><button type="button" id="mapFromBarracks">Open map</button></div>
+      <p class="tiny">Click a soldier to select it; click it again or choose Deselect to clear it. Shift-click adds or removes one.</p>
+    </div>
+  </section>
+
+  <section class="overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div class="modal-card glass"><div class="modal-head"><div><p class="eyebrow">PERSONALIZE YOUR VIEW</p><h1 id="settingsTitle">Settings</h1></div><button class="close" type="button" data-close="settingsModal" aria-label="Close settings">✕</button></div>
+      <p class="modal-copy">Choose what stays visible while you play. These settings are saved in this browser when available.</p>
+      <h2>Graphics quality</h2>
+      <label class="v26-graphics-control" for="v26GraphicsPreset">Rendering preset
+        <select id="v26GraphicsPreset" aria-label="Graphics preset"><option value="low" selected>Low · best performance</option><option value="medium">Medium · balanced</option><option value="high">High · enhanced</option><option value="ultra">Ultra · cinematic</option></select>
+      </label><div id="v26GraphicsInfo" class="tiny">Low uses reduced resolution and no realtime shadows. Settings apply immediately.</div>
+      <label class="v26-graphics-control" for="v26ShowFps">Show FPS monitor <input type="checkbox" id="v26ShowFps"></label>
+      <p class="tiny">Uses physically based materials, soft lighting and native shadow maps. Real-time path tracing requires a separate renderer and is not available in this WebGL build.</p>
+      <h2>HUD visibility</h2><div class="setting-list">
+        <label><span>Resource counts<small>Wood, stone, scrap and metal</small></span><input id="showResources" type="checkbox" checked></label>
+        <label><span>Selected troop bar<small>Move, follow, hold and deselect</small></span><input id="showOrders" type="checkbox" checked></label>
+        <label><span>Control hints<small>Keyboard hints at the bottom</small></span><input id="showHints" type="checkbox" checked></label>
+        <label><span>Location label<small>Practice field or inside your barracks</small></span><input id="showLocation" type="checkbox" checked></label>
+      </div>
+      <label class="range-label" for="hudOpacity"><span>HUD opacity <strong id="opacityValue">78%</strong></span><input type="range" id="hudOpacity" min="40" max="95" value="78"></label>
+      <div class="divider"></div><h2>Controls</h2><p class="tiny">WASD or arrows move (very fast in this test build) · H toggles unlimited materials · Mouse aims · Click or Space punches and gathers · M opens map · B opens barracks · Escape closes menus or deselects troops. On touch, use the joystick, tap to aim and PUNCH.</p>
+      <p class="tiny"><strong>TEST HOTKEY:</strong> Press H to toggle unlimited wood, stone, scrap and metal. The setting is temporary and does not modify your saved inventory.</p>
+      <button type="button" id="toggleDebugMaterials" class="secondary-button">Enable unlimited materials (H)</button>
+      <button type="button" id="reset" class="secondary-button">Reset offline test position</button><p class="tiny">The reset button is a test tool and is disabled in the shared world.</p>
+      <div class="divider"></div><h2>Diagnostics</h2>
+      <p id="v8NetworkStats" class="tiny" aria-live="polite">Realtime diagnostics start after connecting to the shared world.</p>
+      <button type="button" id="runSelfTest" class="secondary-button">Run local gameplay regression tests</button>
+      <p class="tiny">Verifies current world generation, protected paths, aim independence, inventory stacks, and cryptography locally. Live multiplayer needs separate network testing.</p>
+      <div id="selfTestOutput" class="selftest-box" aria-live="polite" hidden></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="socialModal" role="dialog" aria-modal="true" aria-labelledby="socialTitle" hidden>
+    <div class="modal-card glass social-card">
+      <div class="modal-head"><div><p class="eyebrow">PERSISTENT POLITICS · MULTIPLAYER</p><h1 id="socialTitle">Empire &amp; diplomacy</h1></div><button type="button" id="closeSocial" class="close" aria-label="Close empire panel">✕</button></div>
+      <p id="socialStatus" class="social-status" aria-live="polite">Connect to the online world to send messages and form empires.</p>
+      <div class="social-tabs" role="group" aria-label="Empire social tabs"><button type="button" data-social="chat" class="active">World chat</button><button type="button" data-social="empire">My empire</button><button type="button" data-social="diplomacy">Alliances</button></div>
+      <div id="socialChatPane">
+        <div class="social-feed" id="socialFeed" role="log" aria-live="polite"></div>
+        <form id="socialForm" class="social-compose"><input id="socialInput" type="text" maxlength="180" placeholder="Message the world..." aria-label="Chat message" autocomplete="off"><button id="socialSend" type="submit">SEND</button></form>
+        <p class="tiny">Messages are public unless you choose empire chat. Chat is available only while connected.</p>
+      </div>
+      <div id="socialEmpirePane" hidden><p id="socialEmpireDescription" class="modal-copy"></p><div class="social-options" id="socialEmpireActions"></div><div class="social-roster" id="socialRoster"></div></div>
+      <div id="socialDiplomacyPane" hidden><p class="modal-copy">Propose alliances with another empire. Leaders can accept or dissolve them.</p><div id="socialAlliances" class="social-roster"></div></div>
+    </div>
+  </section>
+  <section class="overlay" id="onlineModal" role="dialog" aria-modal="true" aria-labelledby="onlineTitle" hidden>
+    <div class="modal-card glass"><div class="modal-head"><div><p class="eyebrow">KA MULTIPLAYER RELAY</p><h1 id="onlineTitle">Shared world</h1></div><button class="close" type="button" data-close="onlineModal" aria-label="Close online menu">✕</button></div>
+      <p class="modal-copy">This staging copy connects to a separate Cloudflare Durable Object, not the production realm. There is no host player or host tab — each player owns their own resources, barracks and soldiers.</p>
+      <label class="text-label" for="onlineName">CALL SIGN</label><input id="onlineName" type="text" maxlength="20" value="Hero" autocomplete="nickname">
+      <div class="online-actions"><button class="primary-button" id="connectOnline" type="button">Connect to shared world <span>↗</span></button><button class="secondary-button" id="disconnectOnline" type="button" hidden>Return to offline practice</button></div>
+      <p class="connection-status" id="onlineStatus" aria-live="polite">Offline practice. Connect to enter the shared world.</p>
+      <p class="tiny">Connection check: <a href="https://ilmpire-v21-staging.acceleratedlogicai.workers.dev/health" target="_blank" rel="noopener noreferrer" style="color:#cef3af;text-decoration:underline">open Ilmpire relay health</a>. A working relay returns JSON containing <code>"ok":true</code>. This uses a dedicated domain rather than relying solely on workers.dev.</p>
+      <p class="tiny" id="roomHelp">All connected players share a vast field with 645 scattered deposits across 25 regions. Anyone can join or leave at any time without interrupting other players. Your private account key stays in this browser; only cryptographic signatures are sent over the relay.</p>
+      <details class="account-recovery"><summary>Back up or restore an account</summary>
+        <p class="tiny">Your private account key stays in this browser. Anyone with it can control your account identity, so keep it private. Use separate devices or browser profiles to test multiple players at once.</p>
+        <button class="text-button" id="showAccountKey" type="button">Show my account key</button>
+        <div id="exportAccount" hidden><label class="text-label" for="exportKey">YOUR PRIVATE KEY</label><input id="exportKey" type="text" readonly autocomplete="off"><button class="secondary-button key-action" id="copyAccountKey" type="button">Copy key</button></div>
+        <label class="text-label restore-label" for="restoreKey">RESTORE A KEY</label><input id="restoreKey" type="password" placeholder="Paste a saved account key" autocomplete="off" spellcheck="false"><button class="secondary-button key-action" id="restoreAccount" type="button">Use entered key</button>
+        <p class="tiny" id="recoveryStatus" aria-live="polite"></p>
+      </details>
+      <button class="text-button" id="forgetAccount" type="button">Forget this browser’s saved account</button>
+    </div>
+  </section>
+
+  <section id="frontierHealthHud" class="glass frontier-status" aria-label="Hero health and frontier progress">
+    <div class="stat-line"><span>♥ HERO VITALS</span><strong id="frontierHealth">100/100 HP</strong></div>
+    <div class="hp-track"><i id="frontierHealthBar"></i></div>
+    <div class="frontier-minor"><span id="frontierQuest">0 KILLS · 0 QUESTS · 0 BUILDINGS</span></div>
+    <div class="frontier-minor">EQUIPPED: <strong id="frontierWeapon">⚒ Hammer</strong> · <kbd>Q</kbd> dash · <kbd>F</kbd> heal</div>
+  </section>
+  <div class="frontier-actions" aria-label="Frontier actions">
+    <button id="frontierBuild" type="button">♜ BUILD [N]</button>
+    <button id="frontierCraft" type="button">⚙ CRAFT [C]</button>
+    <button id="frontierQuests" type="button">✦ QUESTS [J]</button>
+    <button id="frontierInventory" type="button">▤ INVENTORY [I]</button>
+  </div>
+  <div class="weapon-bar" aria-label="Hero weapon hotbar">
+    <button data-f6-weapon="sword" type="button" title="1 — Sword">⚔<small>1 SWORD</small></button>
+    <button data-f6-weapon="bow" type="button" title="2 — Bow">➶<small>2 BOW</small></button>
+    <button data-f6-weapon="hammer" type="button" title="3 — Hammer">⚒<small>3 MINE</small></button>
+    <button data-f6-weapon="sniper" type="button" title="4 — Sniper">◎<small>4 SNIPE</small></button>
+    <button data-f6-weapon="rocket" type="button" title="5 — Rocket">✦<small>5 ROCKET</small></button>
+    <button data-f6-weapon="grenade" type="button" title="6 — Grenade">◉<small>6 BOMB</small></button>
+    <button class="utility" id="frontierDash" type="button" title="Q — Dash">↝<small>Q DASH</small></button>
+    <button class="utility" id="frontierHeal" type="button" title="F — Health pack">✚<small>F HEAL</small></button>
+  </div>
+  <section class="overlay" id="frontierModal" role="dialog" aria-modal="true" aria-labelledby="frontierTitle" hidden>
+    <div class="modal-card frontier-modal-card glass">
+      <div class="modal-head"><div><p class="eyebrow">SEASON 1 · SOVEREIGN FRONTIER TEST REALM</p><h1 id="frontierTitle">Empire tools</h1></div><button class="close" type="button" id="closeFrontier" aria-label="Close frontier menu">✕</button></div>
+      <div class="f6-tabs"><button type="button" data-frontier-tab="build">♜ BUILD</button><button type="button" data-frontier-tab="craft">⚙ CRAFT</button><button type="button" data-frontier-tab="quests">✦ QUESTS</button><button type="button" data-frontier-tab="inventory">▤ INVENTORY</button><button type="button" data-frontier-tab="tactics">⚔ TACTICS</button></div>
+      <p class="modal-copy">Gather, craft, defend your frontier and expand your empire. Press H for playtest materials. PvE creatures, loot and structures synchronize through the persistent multiplayer relay. Cross the rivers on bridges or swim through the current.</p>
+      <div id="frontierContent" class="f6-grid" aria-live="polite"></div>
+    </div>
+  </section>
+</main>

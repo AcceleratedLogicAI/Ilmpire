@@ -1,0 +1,5 @@
+<style id="ilmpire-v26-style">
+.v26-graphics-control{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;font-size:12px;font-weight:750;border:1px solid #77968065;border-radius:8px;background:#18362870;margin:10px 0}
+#v26GraphicsPreset{background:#11251d;color:#e9f7de;border:1px solid #81b48c;padding:8px 9px;border-radius:7px;max-width:62%}
+#v26FPS{position:absolute;right:15px;top:215px;pointer-events:none;z-index:12;padding:5px 8px;border-radius:7px;background:#13271de0;border:1px solid #9bbf9f;font:800 12px monospace;color:#e8fada}
+</style>

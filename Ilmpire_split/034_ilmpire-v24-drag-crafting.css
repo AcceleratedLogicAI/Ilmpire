@@ -1,0 +1,48 @@
+<style id="ilmpire-v24-drag-crafting">
+.v24-crafting{grid-column:1/-1;background:linear-gradient(160deg,#203e33,#10271f);border:1px solid #a0c89d77;border-radius:13px;padding:14px;margin:0 0 14px;box-shadow:0 12px 30px #07130f50}
+.v24-craft-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.v24-craft-heading h2{margin:0;color:#f0ffe4;letter-spacing:.08em;font-size:13px}
+.v24-craft-heading p{color:#b5d8bc;font-size:10px;margin:6px 0 0}
+.v24-craft-tip{font-size:10px;color:#b5cead}
+.v24-craft-layout{display:grid;grid-template-columns:minmax(160px,1fr) minmax(260px,1.2fr);gap:15px;margin-top:15px}
+.v24-crafting h3{font-size:10px;color:#e0f5d7;letter-spacing:.11em;margin:0 0 9px;font-weight:900}
+.v24-resource-side,.v24-craft-side{padding:12px;border:1px solid #8cb38859;border-radius:10px;background:#11291f9e;min-width:0}
+.v24-resource-tray{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.v24-material,.v24-slot,.v24-recipe,.v24-result-icon{position:relative;display:grid;place-items:center;flex:none;border:2px solid #7b9c78;background:linear-gradient(135deg,#3e604e,#294538);border-radius:8px;min-width:0;min-height:0;color:#f4f8df;user-select:none;-webkit-user-select:none}
+.v24-material,.v24-slot,.v24-recipe{cursor:grab;touch-action:none}
+.v24-material:active,.v24-slot:active{cursor:grabbing}
+.v24-material{aspect-ratio:1 / 1;min-height:51px}
+.v24-material:hover,.v24-slot:hover,.v24-recipe:hover{border-color:#e8ecaa;box-shadow:0 0 0 2px #f5efab18}
+.v24-material.picked{border-color:#f0d774;background:#547047;box-shadow:0 0 0 3px #f2d57655}
+.v24-material.empty-stock{opacity:.5}
+.v24-material-icon{font-size:27px;line-height:1;filter:drop-shadow(0 2px 2px #09130c8c)}
+.v24-stack-count{position:absolute;right:2px;bottom:2px;min-width:18px;padding:1px 3px;border-radius:4px;background:#0e251be8;color:#f7ffe1;font-size:10px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums}
+.v24-craft-table{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.v24-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;flex:0 1 195px;min-width:0}
+.v24-slot{width:100%;aspect-ratio:1/1;background:#304b3c;border-color:#68836b}
+.v24-slot.filled{background:linear-gradient(135deg,#4c6245,#375040);border-color:#bbd2a7}
+.v24-slot.empty{border-style:dashed;border-color:#81998475}
+.v24-empty-mark{font-size:23px;color:#94b39b75;font-weight:300}
+.v24-arrow{font-size:21px;color:#d3e9b7;flex:none}
+.v24-result-pane{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:64px}
+.v24-result-icon{width:63px;height:63px;background:#1f3227;border-color:#66836f;font-size:32px;font-weight:900}
+.v24-result-icon.ready{background:#456a3f;border-color:#e0ee9d;box-shadow:0 0 14px #cdec9a30}
+.v24-make{background:#b4df9a;border:1px solid #e0eeb8;color:#183b28;font-size:10px;font-weight:900;border-radius:6px;padding:7px 9px;width:74px;cursor:pointer}
+.v24-make:disabled{opacity:.4;cursor:not-allowed}
+.v24-result-detail{min-height:36px;font-size:11px;color:#c2ddba;line-height:1.3;margin:9px 0 3px;display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.v24-result-detail strong{color:#eaf3e1}.v24-result-detail small{color:#ffd9a6}
+.v24-costs{display:flex;gap:4px;flex-wrap:wrap}
+.v24-cost-icon{position:relative;display:inline-grid;place-items:center;background:#2a503c;border:1px solid #7699755c;border-radius:6px;padding:2px 5px;font-size:15px}
+.v24-cost-icon b{margin-left:4px;font-size:10px;color:#e3f2c4}
+.v24-clear{border:0;background:none;color:#bdcfae;text-decoration:underline;font-size:10px;cursor:pointer;padding:3px 0}
+.v24-drop-return{border:1px dashed #7eaa7c77;border-radius:7px;margin-top:9px;padding:7px;color:#b8cfac;font-size:12px;display:flex;align-items:center;gap:7px;cursor:pointer}
+.v24-drop-return span{font-size:10px}
+.v24-recipe-header{display:flex;justify-content:space-between;align-items:center;margin:17px 0 8px}.v24-recipe-header h3{margin:0}.v24-recipe-header>span{font-size:10px;color:#acc7ad}
+.v24-recipe-book{display:grid;grid-template-columns:repeat(auto-fill,minmax(49px,1fr));gap:7px}
+.v24-recipe{min-height:49px;aspect-ratio:1/1;background:#243f31}.v24-recipe.matched{border-color:#f0e4a5;background:#3d6544}
+.v24-recipe-icon{font-size:25px}.v24-recipe-ingredients{position:absolute;right:2px;bottom:1px;color:#cbe0ba;font-size:9px}
+.v24-ghost{position:fixed;z-index:9999;pointer-events:none;transform:translate(-50%,-50%);width:47px;height:47px;display:grid;place-items:center;font-size:27px;background:#375d40e8;border:2px solid #f4e8b2;border-radius:8px;box-shadow:0 7px 23px #0009}
+.v24-crafting .dragging{opacity:.45}
+@media(max-width:720px){.v24-craft-layout{grid-template-columns:1fr}.v24-resource-tray{grid-template-columns:repeat(6,minmax(0,1fr))}.v24-material{min-height:42px}.v24-grid{flex-basis:225px}.v24-crafting{padding:10px}}
+@media(max-width:460px){.v24-resource-tray{grid-template-columns:repeat(4,minmax(0,1fr))}.v24-craft-table{gap:5px}.v24-grid{flex-basis:170px}.v24-material-icon{font-size:24px}.v24-result-icon{width:52px;height:52px}}
+</style>

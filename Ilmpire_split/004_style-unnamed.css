@@ -1,0 +1,5 @@
+<style>
+.v21-stage-link{position:fixed;z-index:35;top:auto;right:14px;bottom:12px;padding:10px 14px;border-radius:10px;background:#e0e8a2;color:#15382a;border:1px solid #fff5be;box-shadow:0 4px 20px #001b1b88;font:800 12px system-ui,sans-serif;text-decoration:none}
+.v21-stage-link:hover{background:#fff3b0}.v21-stage-mark{position:fixed;z-index:35;left:50%;top:8px;transform:translateX(-50%);border-radius:10px;background:#294d36dd;color:#e9f1d2;padding:5px 12px;font:800 10px system-ui,sans-serif;pointer-events:none;letter-spacing:.09em}
+@media(max-width:760px){.v21-stage-link{left:50%;right:auto;transform:translateX(-50%);bottom:3px;padding:7px;white-space:nowrap}.v21-stage-mark{top:5px;font-size:8px}}
+</style>
