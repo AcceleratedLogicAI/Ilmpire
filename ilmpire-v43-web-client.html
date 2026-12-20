@@ -4771,17 +4771,27 @@ three/build/three.module.js:
     return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   };
   const biomeAt=(x,y)=>{
-    const weights=landscapeWeights(x,y);let index=0;
-    for(let i=1;i<weights.length;i++)if(weights[i]>weights[index])index=i;
+    const wx=x+510*Math.sin(y/1200+.42)+195*Math.sin((x+y)/655);
+    const wy=y+490*Math.sin(x/1320-.45)-160*Math.sin((x-y)/560);
+    const xp=smooth(-760,760,wx),yp=smooth(-760,760,wy);
+    const dist=Math.min(Math.abs(wx),Math.abs(wy));
+    const outer=smooth(550,1380,dist);
+    const w0=(1-xp)*(1-yp)*outer,w1=xp*(1-yp)*outer,w2=(1-xp)*yp*outer,w3=xp*yp*outer,w4=1-outer;
+    let best=w0,index=0;
+    if(w1>best){best=w1;index=1;}
+    if(w2>best){best=w2;index=2;}
+    if(w3>best){best=w3;index=3;}
+    if(w4>best){index=4;}
     return BIOMES[index].name;
   };
   // Winding compacted-earth trade routes connect EVERY orthogonally adjacent
   // district: 20 east/west + 20 north/south. Roads are independent of biome
   // and form a real connected network instead of stopping at square borders.
-  const regionByGrid=new Map(REGIONS.map(r=>[r.x/GROVE_PITCH+','+r.y/GROVE_PITCH,r]));
+  const pk=(gx,gy)=>(gx+32768)*65536+(gy+32768);
+  const regionByGrid=new Map(REGIONS.map(r=>[pk(r.x/GROVE_PITCH,r.y/GROVE_PITCH),r]));
   const DISTRICT_ROADS=Object.freeze(REGIONS.flatMap(r=>{
     const ix=r.x/GROVE_PITCH,iy=r.y/GROVE_PITCH,out=[];
-    const east=regionByGrid.get((ix+1)+','+iy),south=regionByGrid.get(ix+','+(iy+1));
+    const east=regionByGrid.get(pk(ix+1,iy)),south=regionByGrid.get(pk(ix,iy+1));
     if(east)out.push(Object.freeze({a:r.index,b:east.index,vertical:false,seed:r.index+1}));
     if(south)out.push(Object.freeze({a:r.index,b:south.index,vertical:true,seed:r.index+45}));
     return out;
@@ -4800,26 +4810,28 @@ three/build/three.module.js:
     let prev=roadPoint(road,0);
     for(let k=1;k<=14;k++){
       const next=roadPoint(road,k/14),dx=next.x-prev.x,dy=next.y-prev.y;
-      const seg={x:prev.x,y:prev.y,dx,dy,mag:dx*dx+dy*dy};
+      const seg={x:prev.x,y:prev.y,dx,dy,invMag:1/(dx*dx+dy*dy||1)};
       const ax=Math.floor((Math.min(prev.x,next.x)-270)/TRAIL_CELL),bx=Math.floor((Math.max(prev.x,next.x)+270)/TRAIL_CELL);
       const ay=Math.floor((Math.min(prev.y,next.y)-270)/TRAIL_CELL),by=Math.floor((Math.max(prev.y,next.y)+270)/TRAIL_CELL);
       for(let gx=ax;gx<=bx;gx++)for(let gy=ay;gy<=by;gy++){
-        const key=gx+','+gy;let bucket=TRAIL_BUCKETS.get(key);
+        const key=pk(gx,gy);let bucket=TRAIL_BUCKETS.get(key);
         if(!bucket){bucket=[];TRAIL_BUCKETS.set(key,bucket);}bucket.push(seg);
       }
       prev=next;
     }
   }
   const nearestTrail=(x,y)=>{
-    const candidates=TRAIL_BUCKETS.get(Math.floor(x/TRAIL_CELL)+','+Math.floor(y/TRAIL_CELL));
+    const candidates=TRAIL_BUCKETS.get(pk(Math.floor(x/TRAIL_CELL),Math.floor(y/TRAIL_CELL)));
     if(!candidates)return Infinity;
-    let nearest=Infinity;
-    for(const seg of candidates){
-      const t=Math.max(0,Math.min(1,((x-seg.x)*seg.dx+(y-seg.y)*seg.dy)/seg.mag));
-      const d=Math.hypot(x-seg.x-seg.dx*t,y-seg.y-seg.dy*t);
-      if(d<nearest)nearest=d;
+    let best2=Infinity;
+    for(let i=0;i<candidates.length;i++){
+      const seg=candidates[i],sx=seg.x,sy=seg.y,dx=seg.dx,dy=seg.dy;
+      let t=((x-sx)*dx+(y-sy)*dy)*seg.invMag;
+      if(t<0)t=0;else if(t>1)t=1;
+      const px=x-sx-dx*t,py=y-sy-dy*t,d2=px*px+py*py;
+      if(d2<best2)best2=d2;
     }
-    return nearest;
+    return Math.sqrt(best2);
   };
   // Spawn in one of the nine central regions: enough separation without
   // making the first multiplayer encounter a cross-map expedition.
@@ -4838,31 +4850,50 @@ three/build/three.module.js:
   const CREEK_BRIDGES=Object.freeze(REGIONS.filter(r=>r.index<25&&r.name==='Forest').flatMap(r=>[r.x+305,r.x].map(x=>Object.freeze({x,y:creekY(r,x),axis:'y'}))));
   const MAIN_BRIDGES=Object.freeze(RIVER_BRIDGE_Y.map(y=>Object.freeze({x:riverX(y),y,axis:'x'})));
   const WATER_BRIDGES=Object.freeze([...MAIN_BRIDGES,...CREEK_BRIDGES]);
-  const nearbyRegion=(x,y)=>regionByGrid.get(Math.round(x/GROVE_PITCH)+','+Math.round(y/GROVE_PITCH))||null;
+  const nearbyRegion=(x,y)=>regionByGrid.get(pk(Math.round(x/GROVE_PITCH),Math.round(y/GROVE_PITCH)))||null;
+  const T_LAND=Object.freeze({kind:'land',depth:0}),T_TRAIL=Object.freeze({kind:'trail',depth:0}),T_BRIDGE=Object.freeze({kind:'bridge',depth:0});
+  const T_RIVER_1=Object.freeze({kind:'river',depth:1}),T_RIVER_2=Object.freeze({kind:'river',depth:2});
+  const T_CREEK_1=Object.freeze({kind:'creek',depth:1}),T_CREEK_2=Object.freeze({kind:'creek',depth:2});
+  const T_LAVA_1=Object.freeze({kind:'lava',depth:1}),T_LAVA_2=Object.freeze({kind:'lava',depth:2});
+  const T_LAKE_1=Object.freeze({kind:'lake',depth:1}),T_LAKE_2=Object.freeze({kind:'lake',depth:2});
+  const T_OASIS_1=Object.freeze({kind:'oasis',depth:1}),T_OASIS_2=Object.freeze({kind:'oasis',depth:2});
+  const T_ICE_1=Object.freeze({kind:'ice',depth:1}),T_ICE_2=Object.freeze({kind:'ice',depth:2});
+  const T_WATER_BY_KIND={lake:[T_LAKE_1,T_LAKE_2],oasis:[T_OASIS_1,T_OASIS_2],ice:[T_ICE_1,T_ICE_2]};
+  const WATER_CELL=1200,BRIDGE_BUCKETS=new Map(),LAKE_BUCKETS=new Map();
+  for(const b of WATER_BRIDGES){const hx=b.axis==='x'?198:92,hy=b.axis==='y'?108:90;for(let gy=Math.floor((b.y-hy)/WATER_CELL);gy<=Math.floor((b.y+hy)/WATER_CELL);gy++)for(let gx=Math.floor((b.x-hx)/WATER_CELL);gx<=Math.floor((b.x+hx)/WATER_CELL);gx++){const k=pk(gx,gy);let l=BRIDGE_BUCKETS.get(k);if(!l)BRIDGE_BUCKETS.set(k,l=[]);l.push(b);}}
+  for(const lk of WATER_LAKES){for(let gy=Math.floor((lk.y-lk.ry)/WATER_CELL);gy<=Math.floor((lk.y+lk.ry)/WATER_CELL);gy++)for(let gx=Math.floor((lk.x-lk.rx)/WATER_CELL);gx<=Math.floor((lk.x+lk.rx)/WATER_CELL);gx++){const k=pk(gx,gy);let l=LAKE_BUCKETS.get(k);if(!l)LAKE_BUCKETS.set(k,l=[]);l.push(lk);}}
+  const CREEK_MAX_X=[-4800,-2400].map(sy=>[sy,sy-490,riverX(sy-490)+20]);
   function terrainAt(x,y){
-    if(!Number.isFinite(x)||!Number.isFinite(y))return {kind:'land',depth:0};
+    if(!Number.isFinite(x)||!Number.isFinite(y))return T_LAND;
+    const wk=pk(Math.floor(x/WATER_CELL),Math.floor(y/WATER_CELL));
     // The whole bridge deck is dry, fast ground; its geometry is also drawn.
-    for(const b of WATER_BRIDGES)if(Math.abs(x-b.x)<(b.axis==='x'?198:92)&&Math.abs(y-b.y)<(b.axis==='y'?108:90))return {kind:'bridge',depth:0};
+    const bl=BRIDGE_BUCKETS.get(wk);
+    if(bl)for(let i=0;i<bl.length;i++){const b=bl[i];if(Math.abs(x-b.x)<(b.axis==='x'?198:92)&&Math.abs(y-b.y)<(b.axis==='y'?108:90))return T_BRIDGE;}
     const riverDist=Math.abs(x-riverX(y));
-    if(riverDist<166)return {kind:'river',depth:riverDist<71?2:1};
-    const r=nearbyRegion(x,y);
+    if(riverDist<166)return riverDist<71?T_RIVER_2:T_RIVER_1;
     // Two tributaries start in the forest and drain into the main river.
-    for(const sourceY of [-4800,-2400]){
-      if(x< -5990||x>riverX(sourceY-490)+20||Math.abs(y-(sourceY-490))>165)continue;
-      const d=Math.abs(y-creekY({y:sourceY},x)),width=75;
-      if(d<width)return {kind:'creek',depth:d<width*.52?2:1};
+    if(x>=-5990){
+      for(let i=0;i<2;i++){
+        const cs=CREEK_MAX_X[i];
+        if(x>cs[2]||Math.abs(y-cs[1])>165)continue;
+        const d=Math.abs(y-(cs[1]+76*Math.sin(x/560+.3)));
+        if(d<75)return d<39?T_CREEK_2:T_CREEK_1;
+      }
     }
+    const r=nearbyRegion(x,y);
     if(r&&r.name==='Lava'){
-      const q=((x-r.x-570)/258)**2+((y-r.y-530)/176)**2;
-      if(q<1)return {kind:'lava',depth:q<.55?2:1};
+      const lx=(x-r.x-570)/258,ly=(y-r.y-530)/176,q=lx*lx+ly*ly;
+      if(q<1)return q<.55?T_LAVA_2:T_LAVA_1;
     }
-    for(const lake of WATER_LAKES){
+    const ll=LAKE_BUCKETS.get(wk);
+    if(ll)for(let i=0;i<ll.length;i++){
+      const lake=ll[i];
       if(Math.abs(x-lake.x)>lake.rx||Math.abs(y-lake.y)>lake.ry)continue;
-      const q=((x-lake.x)/lake.rx)**2+((y-lake.y)/lake.ry)**2;
-      if(q<1)return {kind:lake.kind,depth:q<.58?2:1};
+      const lx=(x-lake.x)/lake.rx,ly=(y-lake.y)/lake.ry,q=lx*lx+ly*ly;
+      if(q<1){const pair=T_WATER_BY_KIND[lake.kind];return pair?(q<.58?pair[1]:pair[0]):{kind:lake.kind,depth:q<.58?2:1};}
     }
-    if(nearestTrail(x,y)<75)return {kind:'trail',depth:0};
-    return {kind:'land',depth:0};
+    if(nearestTrail(x,y)<75)return T_TRAIL;
+    return T_LAND;
   }
   const terrainSpeed=(x,y,variant='hero')=>{
     const t=terrainAt(x,y);
@@ -5015,9 +5046,11 @@ three/build/three.module.js:
       }
     }
     nearNode(includeEmpty=true) {
-      const p=this.hero;
+      const p=this.hero,search=CONFIG.heroRadius+CONFIG.gatherGap+16;
+      const list=this.nearbySolidNodes(p.x,p.y,search);
       let best=null, bestGap=Infinity;
-      for (const n of this.nodes) {
+      for (let i=0;i<list.length;i++) {
+        const n=list[i];
         if (!includeEmpty && n.amount<=0) continue;
         const gap=distance(p,n) - CONFIG.heroRadius - n.radius;
         if (gap <= CONFIG.gatherGap && gap < bestGap) { best=n; bestGap=gap; }
@@ -5119,56 +5152,99 @@ three/build/three.module.js:
       const cell=225;
       if(this._nodeBucketSource!==this.nodes){
         this._nodeBucketSource=this.nodes;this._nodeBuckets=new Map();
-        for(const n of this.nodes){const key=Math.floor(n.x/cell)+','+Math.floor(n.y/cell);
+        const nodes=this.nodes;
+        for(let i=0;i<nodes.length;i++){const n=nodes[i],key=pk(Math.floor(n.x/cell),Math.floor(n.y/cell));
           let arr=this._nodeBuckets.get(key);if(!arr)this._nodeBuckets.set(key,arr=[]);arr.push(n);}
       }
-      const out=[],reach=Math.ceil((r+44)/cell),cx=Math.floor(x/cell),cy=Math.floor(y/cell);
+      const out=[],reach=Math.ceil((r+44)/cell),cx=Math.floor(x/cell),cy=Math.floor(y/cell),buckets=this._nodeBuckets;
       for(let gx=cx-reach;gx<=cx+reach;gx++)for(let gy=cy-reach;gy<=cy+reach;gy++){
-        const list=this._nodeBuckets.get(gx+','+gy);if(list)out.push(...list);
+        const list=buckets.get(pk(gx,gy));
+        if(list)for(let i=0;i<list.length;i++)out.push(list[i]);
       }
       return out;
     }
-    blocked(x,y,r) {
-      if (![x,y,r].every(Number.isFinite) || Math.abs(x)+r>CONFIG.worldLimit || Math.abs(y)+r>CONFIG.worldLimit) return true;
-      for (const n of this.nearbySolidNodes(x,y,r)) {
-        if (!n.hiddenByBuilding && Math.hypot(x-n.x,y-n.y) < r+n.radius-EPSILON) return true;
-      }
-      // A site is a solid, visibly reserved footprint until it becomes a hall.
-      for(const site of this.allConstructions()){
-        const q=this.barracksBounds(site),nx=clamp(x,q.left,q.right),ny=clamp(y,q.top,q.bottom);
-        if(Math.hypot(x-nx,y-ny)<r-EPSILON)return true;
-      }
-      // Furniture and walls share the same physical obstacle test.
-      for(const building of this.allBarracks()) {
-        const geometry=this.barracksGeometry(building);
-        for(const solid of geometry.solids) {
-          const nx=clamp(x,solid.x,solid.x+solid.w),ny=clamp(y,solid.y,solid.y+solid.h);
-          if(Math.hypot(x-nx,y-ny)<r-EPSILON)return true;
-        }
+    _siteBlocked(site,x,y,rEps2){
+      const q=this.barracksBounds(site);
+      if(!q)return false;
+      const nx=x<q.left?q.left:x>q.right?q.right:x;
+      const ny=y<q.top?q.top:y>q.bottom?q.bottom:y;
+      const dx=x-nx,dy=y-ny;
+      return dx*dx+dy*dy<rEps2;
+    }
+    _barracksBlocked(building,x,y,rEps2){
+      const geometry=this.barracksGeometry(building);
+      if(!geometry)return false;
+      const solids=geometry.solids;
+      for(let i=0;i<solids.length;i++){
+        const s=solids[i],sx1=s.x+s.w,sy1=s.y+s.h;
+        const nx=x<s.x?s.x:x>sx1?sx1:x;
+        const ny=y<s.y?s.y:y>sy1?sy1:y;
+        const dx=x-nx,dy=y-ny;
+        if(dx*dx+dy*dy<rEps2)return true;
       }
       return false;
+    }
+    blocked(x,y,r) {
+      if (!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r) || Math.abs(x)+r>CONFIG.worldLimit || Math.abs(y)+r>CONFIG.worldLimit) return true;
+      const cell=225;
+      if(this._nodeBucketSource!==this.nodes){
+        this._nodeBucketSource=this.nodes;this._nodeBuckets=new Map();
+        const nodes=this.nodes;
+        for(let i=0;i<nodes.length;i++){const n=nodes[i],key=pk(Math.floor(n.x/cell),Math.floor(n.y/cell));
+          let arr=this._nodeBuckets.get(key);if(!arr)this._nodeBuckets.set(key,arr=[]);arr.push(n);}
+      }
+      const reach=Math.ceil((r+44)/cell),cx=Math.floor(x/cell),cy=Math.floor(y/cell),buckets=this._nodeBuckets;
+      for(let gx=cx-reach;gx<=cx+reach;gx++)for(let gy=cy-reach;gy<=cy+reach;gy++){
+        const list=buckets.get(pk(gx,gy));
+        if(!list)continue;
+        for(let i=0;i<list.length;i++){
+          const n=list[i];
+          if(n.hiddenByBuilding)continue;
+          const lim=r+n.radius-EPSILON;
+          const dx=x-n.x;if(dx>=lim||dx<=-lim)continue;
+          const dy=y-n.y;if(dy>=lim||dy<=-lim)continue;
+          if(dx*dx+dy*dy<lim*lim)return true;
+        }
+      }
+      const rEps=r-EPSILON,rEps2=rEps>0?rEps*rEps:-1;
+      if(this.construction&&this._siteBlocked(this.construction,x,y,rEps2))return true;
+      const ec=this.extraConstructions;
+      if(ec)for(let i=0;i<ec.length;i++){const s=ec[i];if(s&&this._siteBlocked(s,x,y,rEps2))return true;}
+      if(this.barracks&&this._barracksBlocked(this.barracks,x,y,rEps2))return true;
+      const eb=this.extraBarracks;
+      if(eb)for(let i=0;i<eb.length;i++){const b=eb[i];if(b&&this._barracksBlocked(b,x,y,rEps2))return true;}
+      return false;
+    }
+    _bodyOverlaps(body,other,x,y,r,otherRadius,allowEscape){
+      if(!other||other===body||!Number.isFinite(other.x)||!Number.isFinite(other.y))return false;
+      const lim=r+otherRadius-EPSILON;
+      const dx=x-other.x;if(dx>=lim||dx<=-lim)return false;
+      const dy=y-other.y;if(dy>=lim||dy<=-lim)return false;
+      const after2=dx*dx+dy*dy;
+      if(after2>=lim*lim)return false;
+      if(allowEscape&&body){
+        const bx=body.x-other.x,by=body.y-other.y,before2=bx*bx+by*by;
+        if(before2<lim*lim){
+          const after=Math.sqrt(after2),before=Math.sqrt(before2);
+          if(after>=before-EPSILON)return false;
+        }
+      }
+      return true;
     }
     bodyBlocked(body,x,y,r,allowEscape=true) {
       // Characters are solid circles as well as walls/nodes. Check the actual
       // substep, not only the final position, so a moving Hero cannot squeeze
       // through a soldier pinned against an immovable obstacle.
-      const overlaps=(other,otherRadius)=>{
-        if(!other||other===body||!Number.isFinite(other.x)||!Number.isFinite(other.y))return false;
-        const limit=r+otherRadius,after=Math.hypot(x-other.x,y-other.y);
-        if(after>=limit-EPSILON)return false;
-        // Old saves or network corrections can contain a pre-existing overlap.
-        // Let that body move out, but never deeper into the overlap.
-        if(allowEscape&&body){
-          const before=Math.hypot(body.x-other.x,body.y-other.y);
-          if(before<limit-EPSILON&&after>=before-EPSILON)return false;
-        }
-        return true;
-      };
-      if(overlaps(this.hero,CONFIG.heroRadius))return true;
-      for(const u of this.soldiers)if(overlaps(u,CONFIG.soldierRadius))return true;
-      for(const p of this.remotePlayers||[]){
-        if(overlaps(p.hero,CONFIG.heroRadius))return true;
-        for(const u of p.soldiers||[])if(overlaps(u,CONFIG.soldierRadius))return true;
+      const hr=CONFIG.heroRadius,sr=CONFIG.soldierRadius;
+      if(this._bodyOverlaps(body,this.hero,x,y,r,hr,allowEscape))return true;
+      const soldiers=this.soldiers;
+      for(let i=0;i<soldiers.length;i++)if(this._bodyOverlaps(body,soldiers[i],x,y,r,sr,allowEscape))return true;
+      const remotes=this.remotePlayers;
+      if(remotes)for(let i=0;i<remotes.length;i++){
+        const p=remotes[i];
+        if(this._bodyOverlaps(body,p.hero,x,y,r,hr,allowEscape))return true;
+        const rs=p.soldiers;
+        if(rs)for(let j=0;j<rs.length;j++)if(this._bodyOverlaps(body,rs[j],x,y,r,sr,allowEscape))return true;
       }
       return false;
     }
@@ -5461,27 +5537,29 @@ three/build/three.module.js:
         if(u.order==='move'&&!u.path.length&&u.goal&&distance(u,u.goal)<2){u.order='hold';u.goal=null;}
       }
       // Gentle separation prevents piles, without teleporting or pushing the Hero.
-      for(let i=0;i<this.soldiers.length;i++) {
-        const u=this.soldiers[i];
-        const others=[this.hero,...this.soldiers.slice(0,i)];
-        for(const other of others) {
-          let dx=u.x-other.x,dy=u.y-other.y,d=Math.hypot(dx,dy);
-          const required=CONFIG.soldierRadius+(other===this.hero?CONFIG.heroRadius:CONFIG.soldierRadius)+1;
-          if(d>=required) continue;
+      const soldiers=this.soldiers,hero=this.hero,sr=CONFIG.soldierRadius,heroReq=sr+CONFIG.heroRadius+1,soldReq=sr+sr+1,heroReq2=heroReq*heroReq,soldReq2=soldReq*soldReq;
+      const nudgeScratch={x:0,y:0};
+      for(let i=0;i<soldiers.length;i++) {
+        const u=soldiers[i];
+        for(let j=-1;j<i;j++) {
+          const other=j===-1?hero:soldiers[j];
+          const req=j===-1?heroReq:soldReq,req2=j===-1?heroReq2:soldReq2;
+          let dx=u.x-other.x,dy=u.y-other.y,d2=dx*dx+dy*dy;
+          if(d2>=req2) continue;
+          let d=Math.sqrt(d2);
           if(d<EPSILON){dx=1;dy=0;d=1;}
-          const push=Math.min(3,required-d),next={x:u.x+dx/d*push,y:u.y+dy/d*push};
+          const push=Math.min(3,req-d),nx=u.x+dx/d*push,ny=u.y+dy/d*push;
           // A new, unordered soldier cannot be nudged out of its barracks.
-          if(push>0&&!this.blocked(next.x,next.y,CONFIG.soldierRadius)&&
-             !this.bodyBlocked(u,next.x,next.y,CONFIG.soldierRadius)&&
-             (!u.stationed||!this.barracks||this.insideBarracks(next))){u.x=next.x;u.y=next.y;}
+          if(push>0&&!this.blocked(nx,ny,sr)&&!this.bodyBlocked(u,nx,ny,sr)){
+            if(!u.stationed||!this.barracks||(nudgeScratch.x=nx,nudgeScratch.y=ny,this.insideBarracks(nudgeScratch))){u.x=nx;u.y=ny;}
+          }
         }
       }
     }
     step(dt,input={},regenerateNodes=true) {
       dt=clamp(Number.isFinite(dt)?dt:0,0,.05);this.time+=dt;
       if(this.noticeTime>0){this.noticeTime=Math.max(0,this.noticeTime-dt);if(!this.noticeTime)this.notice='';}
-      for(const e of this.effects)e.life-=dt;
-      this.effects=this.effects.filter(e=>e.life>0);
+      if(this.effects.length){let w=0;for(let i=0;i<this.effects.length;i++){const e=this.effects[i];e.life-=dt;if(e.life>0)this.effects[w++]=e;}if(w<this.effects.length)this.effects.length=w;}
       // Batch world-wide node updates instead of scanning thousands of nodes at every frame.
       if(regenerateNodes){
         this._nodeRegrowElapsed=(this._nodeRegrowElapsed||0)+dt;
@@ -7362,32 +7440,34 @@ three/build/three.module.js:
     this.net.onStatus=()=>{if(this.net.active&&!this.net.connected)this.controls.stop();this.update();};
   }
   update(){
+    const setText=(el,v)=>{if(el&&el.textContent!==v)el.textContent=v;};
     const w=this.world,p=w.hero,t=w.training,n=w.nearNode(),inside=w.insideBarracks(p),connected=this.net.connected;
-    for(const type of Ilmpire.RESOURCE_TYPES)$('res-'+type).textContent=w.debugUnlimitedMaterials?'∞':String(w.resources[type]);
+    for(const type of Ilmpire.RESOURCE_TYPES)setText($('res-'+type),w.debugUnlimitedMaterials?'∞':String(w.resources[type]));
     $('testModeChip').hidden=!w.debugUnlimitedMaterials;
-    $('toggleDebugMaterials').textContent=w.debugUnlimitedMaterials?'Disable unlimited materials (H)':'Enable unlimited materials (H)';
+    setText($('toggleDebugMaterials'),w.debugUnlimitedMaterials?'Disable unlimited materials (H)':'Enable unlimited materials (H)');
     const building=w.allBarracks().find(b=>w.insideBarracks(p,b));
-    const region=Ilmpire.REGIONS.find(r=>Math.abs(p.x-r.x)<Ilmpire.GROVE_PITCH/2&&Math.abs(p.y-r.y)<Ilmpire.GROVE_PITCH/2);
-    $('levelHud').textContent=`LV ${w.level} · ${w.xp%120}/120 XP · ${w.territories.filter(t=>t.ownerId===(w.ownerId||'offline-hero')).length}/${root.Ilmpire.REGIONS.length} TERRITORIES`;
+    const myOwner=w.ownerId||'offline-hero';let ownedCount=0;for(let i=0;i<w.territories.length;i++)if(w.territories[i].ownerId===myOwner)ownedCount++;
+    setText($('levelHud'),`LV ${w.level} · ${w.xp%120}/120 XP · ${ownedCount}/${root.Ilmpire.REGIONS.length} TERRITORIES`);
     const cr=w.currentRegion(),claim=cr&&w.territories[cr.index];
     $('captureHud').hidden=!cr||!!claim?.ownerId||w.captureProgress<=0;
-    if(!$('captureHud').hidden){$('captureText').textContent=`CLAIMING ${cr.name.toUpperCase()} · ${Math.min(5,w.captureProgress).toFixed(1)} / 5s`; $('captureFill').style.width=`${Math.min(100,w.captureProgress/5*100)}%`;}
-    $('locationHud').textContent=building?(building===w.barracks?'YOUR BARRACKS':`${String(building.ownerName||'PLAYER').toUpperCase().slice(0,14)}’S BARRACKS`):`${Ilmpire.biomeAt(p.x,p.y).toUpperCase()} · ${this.net.active?'SHARED':'PRACTICE'}`;
+    if(!$('captureHud').hidden){setText($('captureText'),`CLAIMING ${cr.name.toUpperCase()} · ${Math.min(5,w.captureProgress).toFixed(1)} / 5s`); $('captureFill').style.width=`${Math.min(100,w.captureProgress/5*100)}%`;}
+    setText($('locationHud'),building?(building===w.barracks?'YOUR BARRACKS':`${String(building.ownerName||'PLAYER').toUpperCase().slice(0,14)}’S BARRACKS`):`${Ilmpire.biomeAt(p.x,p.y).toUpperCase()} · ${this.net.active?'SHARED':'PRACTICE'}`);
     const badge=$('netBadge');badge.classList.toggle('online',connected);badge.classList.toggle('connecting',this.net.active&&!connected);
     const count=connected?this.net.onlinePlayerCount():0;
-    badge.innerHTML=`<i></i> ${connected?`ONLINE · ${count}`:this.net.active?'CONNECTING':'OFFLINE'}`;
-    $('onlineStatus').textContent=this.net.status;
+    const badgeKey=connected?`online:${count}`:this.net.active?'connecting':'offline';
+    if(this._badgeKey!==badgeKey){this._badgeKey=badgeKey;badge.innerHTML=`<i></i> ${connected?`ONLINE · ${count}`:this.net.active?'CONNECTING':'OFFLINE'}`;}
+    setText($('onlineStatus'),this.net.status);
     $('connectOnline').hidden=this.net.active;$('disconnectOnline').hidden=!this.net.active;$('forgetAccount').disabled=this.net.active;
     $('onlineName').disabled=this.net.active;
     $('showAccountKey').disabled=!this.net.token;$('restoreAccount').disabled=this.net.active;$('restoreKey').disabled=this.net.active;
     $('reset').disabled=this.net.active;
-    $('selectedCount').textContent=`${w.selected.size} SELECTED`;
+    setText($('selectedCount'),`${w.selected.size} SELECTED`);
     $('ordersHud').hidden=!this.prefs.orders||w.selected.size===0;
     const site=w.construction,placing=this.placement.active;
     const buildAffordable=w.canAfford(CONFIG.barracksCost);
-    $('placementHud').hidden=!placing;document.querySelector('.game-shell').classList.toggle('is-placing',placing);
-    $('mapInstruction').textContent='Select your soldiers first, then click or tap a destination to send them there. They travel there physically.';
-    $('mapSelection').textContent=w.selected.size?`${w.selected.size} selected · choose a destination`:'Select troops before choosing a destination';
+    $('placementHud').hidden=!placing;const shell=this._gameShell||(this._gameShell=document.querySelector('.game-shell'));shell.classList.toggle('is-placing',placing);
+    setText($('mapInstruction'),'Select your soldiers first, then click or tap a destination to send them there. They travel there physically.');
+    setText($('mapSelection'),w.selected.size?`${w.selected.size} selected · choose a destination`:'Select troops before choosing a destination');
     if(placing){
       const valid=w.checkBarracksPlacement(this.placement.candidate),waiting=this.net.active&&(!connected||Date.now()<this.pendingBuild);
       let message=!valid.ok?valid.reason:!buildAffordable?'Clear site; gather enough materials.':waiting?'Waiting for the shared world.':
@@ -7397,26 +7477,28 @@ three/build/three.module.js:
       status.classList.toggle('good',valid.ok&&buildAffordable&&!waiting);status.classList.toggle('bad',!valid.ok);
       $('confirmBuild').disabled=!this.placement.selected||!valid.ok||!buildAffordable||waiting;
     }
-    $('unitCount').textContent=`${w.soldiers.length} / ${CONFIG.soldierLimit}`;
-    $('insideCount').textContent=`${w.soldiers.filter(u=>w.insideBarracks(u)).length} INSIDE`;
-    $('barracksNote').textContent=!w.barracks?(site?'Your site is reserved while construction is in progress.':'Gather materials and choose a clear site near your Hero. A barracks is required to train soldiers.'):inside?'You are inside your barracks. New soldiers wait here until ordered.':p.x<w.barracksBounds().right?'Your entrance is on the east (right) side of your barracks.':'Walk left through your barracks doorway. Soldiers wait inside until ordered.';
+    setText($('unitCount'),`${w.soldiers.length} / ${CONFIG.soldierLimit}`);
+    let insideUnits=0;for(let i=0;i<w.soldiers.length;i++)if(w.insideBarracks(w.soldiers[i]))insideUnits++;
+    setText($('insideCount'),`${insideUnits} INSIDE`);
+    setText($('barracksNote'),!w.barracks?(site?'Your site is reserved while construction is in progress.':'Gather materials and choose a clear site near your Hero. A barracks is required to train soldiers.'):inside?'You are inside your barracks. New soldiers wait here until ordered.':p.x<w.barracksBounds().right?'Your entrance is on the east (right) side of your barracks.':'Walk left through your barracks doorway. Soldiers wait inside until ordered.');
     $('buildPanel').hidden=!!w.barracks;$('trainingPanel').hidden=!w.barracks;
     $('placeBuild').hidden=!!site;$('placeBuild').disabled=this.net.active&&!connected;
     $('cancelBuild').hidden=!site;$('cancelBuild').disabled=this.net.active&&!connected;$('buildTrack').hidden=!site;
-    if(site){this.pendingBuild=0;$('buildStatus').textContent=`Building… ${Math.max(0,site.remaining).toFixed(1)} seconds`;
+    if(site){this.pendingBuild=0;setText($('buildStatus'),`Building… ${Math.max(0,site.remaining).toFixed(1)} seconds`);
       $('buildProgress').style.width=`${(1-site.remaining/site.total)*100}%`;
     }else if(w.barracks)this.pendingBuild=0;
-    else if(this.net.active&&!connected)$('buildStatus').textContent='Waiting for the shared world connection.';
-    else if(Date.now()<this.pendingBuild)$('buildStatus').textContent='Waiting for the server…';
-    else $('buildStatus').textContent=buildAffordable?'Materials ready. Choose a clear site.':'Punch deposits to gather 20 wood and 10 stone.';
+    else if(this.net.active&&!connected)setText($('buildStatus'),'Waiting for the shared world connection.');
+    else if(Date.now()<this.pendingBuild)setText($('buildStatus'),'Waiting for the server…');
+    else setText($('buildStatus'),buildAffordable?'Materials ready. Choose a clear site.':'Punch deposits to gather 20 wood and 10 stone.');
     const selectedTroop=Ilmpire.TROOP_TYPES[$('troopType').value]||Ilmpire.TROOP_TYPES.standard;
     const affordable=w.canAfford(selectedTroop.cost);
-    $('troopCost').textContent=Object.entries(selectedTroop.cost).map(([k,v])=>`${v} ${k.toUpperCase()}`).join('  ·  ')+(w.debugUnlimitedMaterials?' · FREE (H)':'');
-    $('troopDescription').textContent=selectedTroop.description;
-    $('train').firstChild.textContent=`Train ${selectedTroop.label} `;
+    setText($('troopCost'),Object.entries(selectedTroop.cost).map(([k,v])=>`${v} ${k.toUpperCase()}`).join('  ·  ')+(w.debugUnlimitedMaterials?' · FREE (H)':''));
+    setText($('troopDescription'),selectedTroop.description);
+    const trainLabel=`Train ${selectedTroop.label} `;if($('train').firstChild.textContent!==trainLabel)$('train').firstChild.textContent=trainLabel;
     if(t)this.pendingTrain=0;
     $('train').disabled=!w.barracks||!!t||!affordable||w.soldiers.length>=CONFIG.soldierLimit||(this.net.active&&(!connected||Date.now()<this.pendingTrain));
-    for(const button of document.querySelectorAll('[data-order]')){
+    const orderBtns=this._orderBtns||(this._orderBtns=Array.from(document.querySelectorAll('[data-order]')));
+    for(const button of orderBtns){
       const action=button.dataset.order;
       button.disabled=action==='selectAll'?w.soldiers.length===0:action==='deselect'?w.selected.size===0:w.selected.size===0||(this.net.active&&!connected);
       button.classList.toggle('active',action==='move'&&this.controls.orderMode);
@@ -8842,7 +8924,7 @@ R.hero=function(base){return base;}(R.hero);
         const by = Math.floor((Math.max(prev.y, next.y) + TRAIL_REACH) / TRAIL_CELL);
         for (let gx = ax; gx <= bx; gx += 1) {
           for (let gy = ay; gy <= by; gy += 1) {
-            const key = `${gx},${gy}`;
+            const key = keyOf(gx, gy);
             let list = trailBuckets.get(key);
             if (!list) trailBuckets.set(key, (list = []));
             list.push(seg);
@@ -8855,28 +8937,95 @@ R.hero=function(base){return base;}(R.hero);
   function trailDist(x, z) {
     const coordScale=I.WORLD_SCALE||1;
     x/=coordScale;z/=coordScale;
-    const list = trailBuckets.get(`${Math.floor(x / TRAIL_CELL)},${Math.floor(z / TRAIL_CELL)}`);
+    const list = trailBuckets.get(keyOf(Math.floor(x / TRAIL_CELL), Math.floor(z / TRAIL_CELL)));
     if (!list) return Infinity;
-    let best = Infinity;
-    for (const seg of list) {
-      const t = clamp(((x - seg.x) * seg.dx + (z - seg.y) * seg.dy) / seg.len2, 0, 1);
-      const d = Math.hypot(x - seg.x - seg.dx * t, z - seg.y - seg.dy * t);
-      if (d < best) best = d;
+    let best2 = Infinity;
+    for (let i = 0; i < list.length; i += 1) {
+      const seg = list[i], sx = seg.x, sy = seg.y, dx = seg.dx, dy = seg.dy;
+      const t = clamp(((x - sx) * dx + (z - sy) * dy) / seg.len2, 0, 1);
+      const px = x - sx - dx * t, py = z - sy - dy * t, d2 = px * px + py * py;
+      if (d2 < best2) best2 = d2;
     }
-    return best*coordScale;
+    return Math.sqrt(best2)*coordScale;
+  }
+
+  // Cached spatial indices for lakes, bridges, and creeks (rebuilt only when world scale/arrays change).
+  let geoCache = null;
+  function getGeoCache() {
+    const scale = I.WORLD_SCALE || 1;
+    const lakes = I.WATER_LAKES;
+    const bridges = I.WATER_BRIDGES;
+    if (geoCache && geoCache.scale === scale && geoCache.lakes === lakes && geoCache.bridges === bridges) return geoCache;
+    const cell = 1200;
+    const lakeNatBuckets = new Map();
+    const bridgeNatBuckets = new Map();
+    for (let i = 0; i < lakes.length; i += 1) {
+      const l = lakes[i];
+      const px = l.rx * 3.8;
+      const py = l.ry * 3.8;
+      for (let gy = Math.floor((l.y - py) / cell); gy <= Math.floor((l.y + py) / cell); gy += 1) {
+        for (let gx = Math.floor((l.x - px) / cell); gx <= Math.floor((l.x + px) / cell); gx += 1) {
+          const k = keyOf(gx, gy);
+          let arr = lakeNatBuckets.get(k);
+          if (!arr) lakeNatBuckets.set(k, (arr = []));
+          arr.push(l);
+        }
+      }
+    }
+    for (let i = 0; i < bridges.length; i += 1) {
+      const b = bridges[i];
+      for (let gy = Math.floor((b.y - 520) / cell); gy <= Math.floor((b.y + 520) / cell); gy += 1) {
+        for (let gx = Math.floor((b.x - 520) / cell); gx <= Math.floor((b.x + 520) / cell); gx += 1) {
+          const k = keyOf(gx, gy);
+          let arr = bridgeNatBuckets.get(k);
+          if (!arr) bridgeNatBuckets.set(k, (arr = []));
+          arr.push(b);
+        }
+      }
+    }
+    const s1 = -4800 * scale;
+    const s2 = -2400 * scale;
+    const creekInfo = [
+      { sourceY: s1, base: s1 - 490 * scale, maxX: I.RIVER_X(s1 - 490 * scale) + 30 },
+      { sourceY: s2, base: s2 - 490 * scale, maxX: I.RIVER_X(s2 - 490 * scale) + 30 },
+    ];
+    geoCache = {
+      scale, lakes, bridges, cell,
+      lakeNatBuckets, bridgeNatBuckets,
+      minX: -6000 * scale,
+      invCreekFreq: 1 / (560 * scale),
+      creekAmp: 76 * scale,
+      riverHalf: 170 * scale,
+      riverFlat0: 190 * scale,
+      riverFlat1: 760 * scale,
+      creekHalf: 75 * scale,
+      creekInfo,
+    };
+    return geoCache;
   }
 
   // Distance (in world units) to the nearest water edge. Negative = inside water.
   function waterDist(x, z) {
-    let d = Math.abs(x - I.RIVER_X(z)) - 170*(I.WORLD_SCALE||1);
-    for (const lake of I.WATER_LAKES) {
-      const q = Math.hypot((x - lake.x) / lake.rx, (z - lake.y) / lake.ry);
-      d = Math.min(d, (q - 1) * Math.min(lake.rx, lake.ry));
+    const gc = getGeoCache();
+    let d = Math.abs(x - I.RIVER_X(z)) - gc.riverHalf;
+    const lakes = gc.lakes;
+    for (let i = 0; i < lakes.length; i += 1) {
+      const lake = lakes[i];
+      const qx = Math.abs(x - lake.x) / lake.rx;
+      const qy = Math.abs(z - lake.y) / lake.ry;
+      const minR = lake.rx < lake.ry ? lake.rx : lake.ry;
+      if (((qx > qy ? qx : qy) - 1) * minR >= d) continue;
+      const q = Math.sqrt(qx * qx + qy * qy);
+      const ld = (q - 1) * minR;
+      if (ld < d) d = ld;
     }
-    for (const sourceY of [-4800, -2400].map(y=>y*(I.WORLD_SCALE||1))) {
-      const maxX = I.RIVER_X(sourceY - 490*(I.WORLD_SCALE||1)) + 30;
-      const cx = clamp(x, -6000*(I.WORLD_SCALE||1), maxX);
-      d = Math.min(d, Math.hypot(x - cx, z - I.CREEK_Y({ y: sourceY }, cx)) - 75*(I.WORLD_SCALE||1));
+    const invF = gc.invCreekFreq, amp = gc.creekAmp;
+    for (let i = 0; i < 2; i += 1) {
+      const ci = gc.creekInfo[i];
+      const cx = clamp(x, gc.minX, ci.maxX);
+      const dx = x - cx, dz = z - (ci.base + amp * Math.sin(cx * invF + 0.3));
+      const cd = Math.sqrt(dx * dx + dz * dz) - gc.creekHalf;
+      if (cd < d) d = cd;
     }
     return d;
   }
@@ -8884,47 +9033,69 @@ R.hero=function(base){return base;}(R.hero);
   // The natural, pad-free height of the ground at a point, in world units.
   // Rolling hills quantised to 30-unit steps. Every flattening zone is wide
   // enough that neighbouring blocks never differ by more than one step.
-  let v85RegionSource=null,v85RegionBuckets=null;const v85RegionCell=1200;
-  function naturalRegions(x,z){if(v85RegionSource!==I.REGIONS||!v85RegionBuckets){v85RegionSource=I.REGIONS;v85RegionBuckets=new Map();for(const r of I.REGIONS){const pad=r.name==='Lava'?1500:700;for(let j=Math.floor((r.y-pad)/v85RegionCell);j<=Math.floor((r.y+pad)/v85RegionCell);j++)for(let i=Math.floor((r.x-pad)/v85RegionCell);i<=Math.floor((r.x+pad)/v85RegionCell);i++){const key=i+','+j;let bucket=v85RegionBuckets.get(key);if(!bucket)v85RegionBuckets.set(key,bucket=[]);bucket.push(r);}}}return v85RegionBuckets.get(Math.floor(x/v85RegionCell)+','+Math.floor(z/v85RegionCell))||[];}
+  let v85RegionSource=null,v85RegionBuckets=null;const v85RegionCell=1200,EMPTY_REGS=Object.freeze([]);
+  function naturalRegions(x,z){if(v85RegionSource!==I.REGIONS||!v85RegionBuckets){v85RegionSource=I.REGIONS;v85RegionBuckets=new Map();for(const r of I.REGIONS){const pad=r.name==='Lava'?1500:700;for(let j=Math.floor((r.y-pad)/v85RegionCell);j<=Math.floor((r.y+pad)/v85RegionCell);j++)for(let i=Math.floor((r.x-pad)/v85RegionCell);i<=Math.floor((r.x+pad)/v85RegionCell);i++){const key=keyOf(i,j);let bucket=v85RegionBuckets.get(key);if(!bucket)v85RegionBuckets.set(key,bucket=[]);bucket.push(r);}}}return v85RegionBuckets.get(keyOf(Math.floor(x/v85RegionCell),Math.floor(z/v85RegionCell)))||EMPTY_REGS;}
   function natural(x, z) {
     const t = I.terrainAt(x, z);
     if (WATER.has(t.kind) || t.kind === 'lava') return -STEP;
     if (t.kind === 'bridge') return 0;
-    const w = I.landscapeWeights(x, z);
+    const gc = getGeoCache();
+    const s = gc.scale, invS = 1 / s;
+    const sx = x * invS, sz = z * invS;
+    const lwx = sx + 510 * Math.sin(sz / 1200 + 0.42) + 195 * Math.sin((sx + sz) / 655);
+    const lwy = sz + 490 * Math.sin(sx / 1320 - 0.45) - 160 * Math.sin((sx - sz) / 560);
+    const xp = smooth(clamp((lwx + 760) / 1520, 0, 1)), yp = smooth(clamp((lwy + 760) / 1520, 0, 1));
+    const ldist = Math.min(Math.abs(lwx), Math.abs(lwy));
+    const outer = smooth(clamp((ldist - 550) / 830, 0, 1));
+    const w1 = xp * (1 - yp) * outer, w2 = (1 - xp) * yp * outer, w3 = xp * yp * outer;
     let raw = 30
       + Math.sin(x * 0.0011 + z * 0.0006) * 34
       + Math.cos(z * 0.0014 - x * 0.0008) * 26
       + Math.sin(x * 0.0037 + z * 0.0029) * 10
-      + w[1] * 20 + w[2] * 14 + w[3] * 34;
+      + w1 * 20 + w2 * 14 + w3 * 34;
     // Mountains ring the playable map, but never close to water, so no sheer drops beside rivers.
     const edge = Math.max(Math.abs(x), Math.abs(z));
     if (edge > LIMIT - 700) raw += (edge - (LIMIT - 700)) * 0.2 * smooth(clamp(waterDist(x, z) / 700, 0, 1));
     raw = mix(raw, 18, flat(trailDist(x, z), 70, 520));
-    raw = mix(raw, 4, flat(Math.abs(x - I.RIVER_X(z)), 190*(I.WORLD_SCALE||1), 760*(I.WORLD_SCALE||1)));
-    for (const lake of I.WATER_LAKES) {
-      const q = Math.hypot((x - lake.x) / lake.rx, (z - lake.y) / lake.ry);
-      if (q < 3.8) raw = mix(raw, 4, flat(q, 1, 3.8));
-    }
-    for (const sourceY of [-4800, -2400].map(y=>y*(I.WORLD_SCALE||1))) {
-      // Distance to the creek as a segment with rounded ends, so its banks fade out smoothly at the source.
-      const maxX = I.RIVER_X(sourceY - 490*(I.WORLD_SCALE||1)) + 30;
-      const cx = clamp(x, -6000*(I.WORLD_SCALE||1), maxX);
-      const d = Math.hypot(x - cx, z - I.CREEK_Y({ y: sourceY }, cx));
-      if (d < 600) raw = mix(raw, 6, flat(d, 110, 600));
-    }
-    for (const b of I.WATER_BRIDGES) {
-      const d = Math.hypot(x - b.x, z - b.y);
-      if (d < 520) raw = mix(raw, 6, flat(d, 160, 520));
-    }
-    for (const r of naturalRegions(x,z)) {
-      const d = Math.hypot(x - r.x, z - r.y);
-      if (d < 700) raw = mix(raw, 18, flat(d, 180, 700));
-      if (r.name === 'Lava') {
-        const q = Math.hypot((x - r.x - 570) / 258, (z - r.y - 530) / 176);
-        if (q < 3.2) raw = mix(raw, 6, flat(q, 1, 3.2));
+    raw = mix(raw, 4, flat(Math.abs(x - I.RIVER_X(z)), gc.riverFlat0, gc.riverFlat1));
+    const bk = keyOf(Math.floor(x / gc.cell), Math.floor(z / gc.cell));
+    const nearLakes = gc.lakeNatBuckets.get(bk);
+    if (nearLakes) {
+      for (let i = 0; i < nearLakes.length; i += 1) {
+        const lake = nearLakes[i];
+        const qx = (x - lake.x) / lake.rx, qy = (z - lake.y) / lake.ry, q2 = qx * qx + qy * qy;
+        if (q2 < 14.44) raw = mix(raw, 4, flat(Math.sqrt(q2), 1, 3.8));
       }
     }
-    for (const mesa of MESAS) {
+    const invF = gc.invCreekFreq, amp = gc.creekAmp;
+    for (let i = 0; i < 2; i += 1) {
+      // Distance to the creek as a segment with rounded ends, so its banks fade out smoothly at the source.
+      const ci = gc.creekInfo[i];
+      const cx = clamp(x, gc.minX, ci.maxX);
+      const dx = x - cx, dz = z - (ci.base + amp * Math.sin(cx * invF + 0.3));
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 360000) raw = mix(raw, 6, flat(Math.sqrt(d2), 110, 600));
+    }
+    const nearBridges = gc.bridgeNatBuckets.get(bk);
+    if (nearBridges) {
+      for (let i = 0; i < nearBridges.length; i += 1) {
+        const b = nearBridges[i];
+        const dx = x - b.x, dz = z - b.y, d2 = dx * dx + dz * dz;
+        if (d2 < 270400) raw = mix(raw, 6, flat(Math.sqrt(d2), 160, 520));
+      }
+    }
+    const regs = naturalRegions(x, z);
+    for (let i = 0; i < regs.length; i += 1) {
+      const r = regs[i];
+      const dx = x - r.x, dz = z - r.y, d2 = dx * dx + dz * dz;
+      if (d2 < 490000) raw = mix(raw, 18, flat(Math.sqrt(d2), 180, 700));
+      if (r.name === 'Lava') {
+        const qx = (dx - 570) / 258, qy = (dz - 530) / 176, q2 = qx * qx + qy * qy;
+        if (q2 < 10.24) raw = mix(raw, 6, flat(Math.sqrt(q2), 1, 3.2));
+      }
+    }
+    for (let i = 0; i < MESAS.length; i += 1) {
+      const mesa = MESAS[i];
       const distance = Math.max(Math.abs(x - mesa.x), Math.abs(z - mesa.z));
       if (distance < mesa.radius) {
         raw += mesa.rise * (distance < mesa.radius - 42 ? 1 : smooth((mesa.radius - distance) / 42));
@@ -9592,7 +9763,10 @@ R.hero=function(base){return base;}(R.hero);
       this.scene.add(this.landGroup, this.featureGroup, this.actorGroup);
       this.chunks = new Map();
       this.T = I.Terrain;
-      this.cut = { uHero: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uRadius: { value: 150 } };
+      this.cut = { uHero: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uRadius: { value: 150 }, uDir: { value: new THREE.Vector3(0, 0, -1) }, uMaxT: { value: 0 }, uR2: { value: 22500 } };
+      this._cutTmp = new THREE.Vector3();
+      this._colorCache = new Map();
+      this._terrainScratch = { c: new THREE.Color(), crack: new THREE.Color('#c65a2e'), snow: new THREE.Color('#e6eef2'), rock: new THREE.Color('#7d7a74'), dirt: new THREE.Color('#7e5740'), stone: new THREE.Color('#86817a'), neighbors: [0,0,0,0], edges: [false,false,false,false], faces: [0,1,4,5], emHit: new THREE.Color('#ff3d2a'), emBurn: new THREE.Color('#ff5a1a'), emSlow: new THREE.Color('#50b9ff'), emInvinc: new THREE.Color('#7fb4ff') };
       this._noCut = false;
       this.capTexture = this.makeBlockTexture('cap');
       this.sideTexture = this.makeBlockTexture('side');
@@ -9720,14 +9894,17 @@ R.hero=function(base){return base;}(R.hero);
         shader.uniforms.uHero = cut.uHero;
         shader.uniforms.uCam = cut.uCam;
         shader.uniforms.uRadius = cut.uRadius;
+        shader.uniforms.uDir = cut.uDir;
+        shader.uniforms.uMaxT = cut.uMaxT;
+        shader.uniforms.uR2 = cut.uR2;
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vCutPos;')
           .replace('#include <project_vertex>', '#include <project_vertex>\n vec4 cutW = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n cutW = instanceMatrix * cutW;\n#endif\n vCutPos = (modelMatrix * cutW).xyz;');
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vCutPos;\nuniform vec3 uHero;\nuniform vec3 uCam;\nuniform float uRadius;')
-          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n { vec3 rd0 = uHero - uCam; float th = length(rd0); vec3 rd = rd0 / max(th, 1.0); vec3 tp = vCutPos - uCam; float tt = dot(tp, rd); float dd = length(tp - rd * tt); if (tt > 0.0 && tt < th - 36.0 && dd < uRadius) { float k = 1.0 - smoothstep(uRadius * 0.4, uRadius, dd); float nz = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); if (nz < k * 0.97) discard; } }');
+          .replace('#include <common>', '#include <common>\nvarying vec3 vCutPos;\nuniform vec3 uCam;\nuniform vec3 uDir;\nuniform float uRadius;\nuniform float uMaxT;\nuniform float uR2;')
+          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (uRadius > 0.0) { vec3 tp = vCutPos - uCam; float tt = dot(tp, uDir); if (tt > 0.0 && tt < uMaxT) { vec3 perp = tp - uDir * tt; float d2 = dot(perp, perp); if (d2 < uR2) { float dd = sqrt(d2); float k = 1.0 - smoothstep(uRadius * 0.4, uRadius, dd); float nz = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); if (nz < k * 0.97) discard; } } }');
       };
-      mat.customProgramCacheKey = () => 'ilmpire-cut-1';
+      mat.customProgramCacheKey = () => 'ilmpire-cut-2';
       return mat;
     }
 
@@ -10079,42 +10256,51 @@ R.hero=function(base){return base;}(R.hero);
       const snap = 12;
       const sx = Math.round(this.smoothTarget.x / snap) * snap;
       const sz = Math.round(this.smoothTarget.z / snap) * snap;
-      if (sx !== this.sunSnap.x || sz !== this.sunSnap.z) { this.sunSnap.set(sx, 0, sz); this.shadowDirty = true; }
+      if (sx !== this.sunSnap.x || sz !== this.sunSnap.z) { this.sunSnap.set(sx, 0, sz); this.shadowPanDirty = true; }
       this.sun.position.set(sx - 1500, this.smoothTarget.y + 2800, sz + 1200);
       this.sun.target.position.set(sx, this.smoothTarget.y, sz);
       this.sun.target.updateMatrixWorld();
       const hero = this.world.hero;
-      this.cut.uHero.value.set(hero.x, this.groundHeight(hero.x, hero.y) + 75, hero.y);
+      const hx = hero.x, hy = this.groundHeight(hx, hero.y) + 75, hz = hero.y;
+      this.cut.uHero.value.set(hx, hy, hz);
       this.cut.uCam.value.copy(this.camera.position);
-      this.cut.uRadius.value = isPlacement ? 0 : clamp(this.cameraDistance * 0.13, 90, 230);
+      const cutR = isPlacement ? 0 : clamp(this.cameraDistance * 0.13, 90, 230);
+      this.cut.uRadius.value = cutR;
+      this.cut.uR2.value = cutR * cutR;
+      const d = this._cutTmp.set(hx - this.camera.position.x, hy - this.camera.position.y, hz - this.camera.position.z);
+      const th = d.length();
+      this.cut.uMaxT.value = th - 36;
+      const inv = 1 / Math.max(th, 1);
+      this.cut.uDir.value.set(d.x * inv, d.y * inv, d.z * inv);
       this.fill.position.set(this.smoothTarget.x + 1500, this.smoothTarget.y + 1200, this.smoothTarget.z - 1400);
       this.fill.target.position.copy(this.smoothTarget);
       this.fill.target.updateMatrixWorld();
       this.sky.position.copy(this.camera.position);
     }
 
-    colorForTerrain(x, z, terrain, h = 0) {
+    colorForTerrain(x, z, terrain, h = 0, out) {
+      const ts = this._terrainScratch;
+      const c = out || ts.c;
+      const kind = terrain.kind;
       const biome = I.biomeAt(x, z);
-      const c = new THREE.Color(
-        biome === 'Forest' ? '#4c9b53' : biome === 'Lava' ? '#755856' : biome === 'Desert' ? '#dbb978' : biome === 'Frost' ? '#b8d6dd' : '#78b75b',
-      );
+      c.set(biome === 'Forest' ? '#4c9b53' : biome === 'Lava' ? '#755856' : biome === 'Desert' ? '#dbb978' : biome === 'Frost' ? '#b8d6dd' : '#78b75b');
       const n = hash(Math.floor(x / 35), Math.floor(z / 35));
       c.multiplyScalar(0.9 + n * 0.2);
       if (biome === 'Lava') {
         const crack = hash(Math.floor(x / 90), Math.floor(z / 90));
-        if (crack > 0.86) c.lerp(new THREE.Color('#c65a2e'), 0.5);
+        if (crack > 0.86) c.lerp(ts.crack, 0.5);
       }
-      if (biome === 'Frost' && h >= 60) c.lerp(new THREE.Color('#e6eef2'), 0.55);
-      else if (h >= 120) c.lerp(new THREE.Color('#7d7a74'), 0.6);
-      if (terrain.kind === 'trail') {
+      if (biome === 'Frost' && h >= 60) c.lerp(ts.snow, 0.55);
+      else if (h >= 120) c.lerp(ts.rock, 0.6);
+      if (kind === 'trail') {
         c.set('#a3a294');
         c.multiplyScalar(0.9 + hash(Math.floor(x / 22), Math.floor(z / 22)) * 0.2);
       }
-      if (terrain.kind === 'bridge') c.set('#b58c60');
-      if (WATER_KINDS.has(terrain.kind)) c.set('#407f8f');
-      if (terrain.kind === 'ice') c.set('#a9cdd4');
-      if (terrain.kind === 'lava') c.set('#40291f');
-      if ((terrain.kind === 'land' || terrain.kind === 'trail') && h <= STEP && this.waterDist(x, z) < 175) {
+      if (kind === 'bridge') c.set('#b58c60');
+      if (WATER_KINDS.has(kind)) c.set('#407f8f');
+      if (kind === 'ice') c.set('#a9cdd4');
+      if (kind === 'lava') c.set('#40291f');
+      if ((kind === 'land' || kind === 'trail') && h <= STEP && this.waterDist(x, z) < 175) {
         c.set('#d6bf86');
         c.multiplyScalar(0.94 + n * 0.1);
       }
@@ -10124,18 +10310,20 @@ R.hero=function(base){return base;}(R.hero);
     buildChunkGroup(cx, cz, lod = 1) {
       const T=this.T,n=CHUNK/BLOCK,bx0=cx*n,bz0=cz*n,stride=n+2,hg=new Float32Array(stride*stride);
       for(let j=-1;j<=n;j++)for(let k=-1;k<=n;k++)hg[(j+1)*stride+k+1]=T.heightAtBlock(bx0+k,bz0+j);
-      const cap=surfaceBuilder(),body=surfaceBuilder(),dirt=new THREE.Color('#7e5740'),stone=new THREE.Color('#86817a'),col=new THREE.Color();
+      const ts=this._terrainScratch,cap=surfaceBuilder(),body=surfaceBuilder(),dirt=ts.dirt,stone=ts.stone,col=ts.c,nb=ts.neighbors,ed=ts.edges,faces=ts.faces;
       for(let j=0;j<n;j++)for(let k=0;k<n;k++){
         const lx=(k+.5)*BLOCK,lz=(j+.5)*BLOCK,x=cx*CHUNK+lx,z=cz*CHUNK+lz,terrain=I.terrainAt(x,z),i=(j+1)*stride+k+1,h=hg[i];
-        const neighbors=[hg[i+1],hg[i-1],hg[i+stride],hg[i-stride]],edges=[k===n-1,k===0,j===n-1,j===0],faces=[0,1,4,5];
-        const low=Math.min(h,...neighbors)-STEP;
-        col.copy(this.colorForTerrain(x,z,terrain,h)).multiplyScalar(.93+hash(x*.37,z*.53)*.13);
+        nb[0]=hg[i+1];nb[1]=hg[i-1];nb[2]=hg[i+stride];nb[3]=hg[i-stride];
+        ed[0]=k===n-1;ed[1]=k===0;ed[2]=j===n-1;ed[3]=j===0;
+        const low=Math.min(h,nb[0],nb[1],nb[2],nb[3])-STEP;
+        this.colorForTerrain(x,z,terrain,h,col).multiplyScalar(.93+hash(x*.37,z*.53)*.13);
         cap.face(2,lx,h-CAP/2,lz,BLOCK,CAP,BLOCK,col);
-        for(let d=0;d<4;d++)if(edges[d]||neighbors[d]<h)cap.face(faces[d],lx,h-CAP/2,lz,BLOCK,CAP,BLOCK,col);
+        for(let d=0;d<4;d++)if(ed[d]||nb[d]<h)cap.face(faces[d],lx,h-CAP/2,lz,BLOCK,CAP,BLOCK,col);
         const bodyH=Math.max(4,h-CAP-low);
-        if(edges.some(Boolean)||neighbors.some(v=>v<h-CAP)){
+        const hasSide=ed[0]||ed[1]||ed[2]||ed[3]||nb[0]<h-CAP||nb[1]<h-CAP||nb[2]<h-CAP||nb[3]<h-CAP;
+        if(hasSide){
           col.copy(dirt).lerp(stone,clamp(bodyH/170,.25,.92));if(terrain.kind==='trail')col.lerp(stone,.5);if(WATER_KINDS.has(terrain.kind))col.set('#4a5a52');if(terrain.kind==='lava')col.set('#33231d');
-          for(let d=0;d<4;d++)if(edges[d]||neighbors[d]<h-CAP)body.face(faces[d],lx,h-CAP-bodyH/2,lz,BLOCK,bodyH,BLOCK,col);
+          for(let d=0;d<4;d++)if(ed[d]||nb[d]<h-CAP)body.face(faces[d],lx,h-CAP-bodyH/2,lz,BLOCK,bodyH,BLOCK,col);
         }
       }
       const caps=new THREE.Mesh(cap.finish(),this.capMat),bodies=new THREE.Mesh(body.finish(),this.bodyMat);
@@ -10158,7 +10346,8 @@ R.hero=function(base){return base;}(R.hero);
 
     disposeChunk(chunk) {
       this.landGroup.remove(chunk.group);
-      this.groundMeshes = this.groundMeshes.filter((m) => m !== chunk.caps);
+      const idx = this.groundMeshes.indexOf(chunk.caps);
+      if (idx >= 0) { const last = this.groundMeshes.length - 1; if (idx !== last) this.groundMeshes[idx] = this.groundMeshes[last]; this.groundMeshes.pop(); }
       chunk.group.traverse(o=>{if(o.isInstancedMesh)o.dispose();else if(o.userData?.v85Terrain)o.geometry.dispose();});
     }
 
@@ -10189,15 +10378,26 @@ R.hero=function(base){return base;}(R.hero);
       const cap = { t: 70, l: 260, g: 170, r: 150, hd: 80, em: 44, sh: 70 };
       const set = (mesh, k, x, y, z, sx, sy, sz, color, yaw = 0) => {
         if (c[k] >= cap[k]) return;
-        this.tmpPosition.set(x - cx * CHUNK, y, z - cz * CHUNK);
-        this.tmpScale.set(sx, sy, sz);
-        this.tmpEuler.set(0, yaw, 0);
-        this.tmpQuaternion.setFromEuler(this.tmpEuler);
-        this.tmpMatrix.compose(this.tmpPosition, this.tmpQuaternion, this.tmpScale);
-        const slot=mesh===tufts?c.g+c.hd:c[k];
+        const slot = mesh === tufts ? c.g + c.hd : c[k];
+        const e = this.tmpMatrix.elements;
+        if (yaw === 0) {
+          e[0] = sx; e[1] = 0; e[2] = 0; e[3] = 0;
+          e[4] = 0; e[5] = sy; e[6] = 0; e[7] = 0;
+          e[8] = 0; e[9] = 0; e[10] = sz; e[11] = 0;
+          e[12] = x - cx * CHUNK; e[13] = y; e[14] = z - cz * CHUNK; e[15] = 1;
+        } else {
+          const cs = Math.cos(yaw), sn = Math.sin(yaw);
+          e[0] = cs * sx; e[1] = 0; e[2] = -sn * sx; e[3] = 0;
+          e[4] = 0; e[5] = sy; e[6] = 0; e[7] = 0;
+          e[8] = sn * sz; e[9] = 0; e[10] = cs * sz; e[11] = 0;
+          e[12] = x - cx * CHUNK; e[13] = y; e[14] = z - cz * CHUNK; e[15] = 1;
+        }
         mesh.setMatrixAt(slot, this.tmpMatrix);
-        if (color) mesh.setColorAt(slot, this.tmpColor.set(color));
-        this.tmpQuaternion.identity();
+        if (color) {
+          let cc = this._colorCache.get(color);
+          if (!cc) { cc = new THREE.Color(color); this._colorCache.set(color, cc); }
+          mesh.setColorAt(slot, cc);
+        }
         c[k] += 1;
       };
       const n = CHUNK / BLOCK;
@@ -10446,7 +10646,7 @@ R.hero=function(base){return base;}(R.hero);
           }
         }
         if(o.isInstancedMesh)o.dispose();
-        if (o.geometry && !SHARED_GEOS.has(o.geometry) && !disposedGeometries.has(o.geometry)){disposedGeometries.add(o.geometry);o.geometry.dispose();}
+        if (o.geometry && !SHARED_GEOS.has(o.geometry) && !o.geometry.userData?.v29Shared && !disposedGeometries.has(o.geometry)){disposedGeometries.add(o.geometry);o.geometry.dispose();}
       });
       group.clear();
     }
@@ -10694,15 +10894,18 @@ R.hero=function(base){return base;}(R.hero);
     updateBraziers(dt) {
       const flame = this.brazierMeshes.flame;
       const interval=(this.v76Pressure||0)>=2?.065:.033;if(this.v79BrazierKey===this.brazierKey&&this.clock>=(this.v79FlameAt||0)&&this.clock-(this.v79FlameAt||0)<interval)return;this.v79FlameAt=this.clock;this.v79BrazierKey=this.brazierKey;
+      const e = this.tmpMatrix.elements;
+      e[1] = e[2] = e[3] = e[4] = e[6] = e[7] = e[8] = e[9] = e[11] = 0; e[15] = 1;
       for (let i = 0; i < this.brazierFlames.length; i += 1) {
         const b = this.brazierFlames[i];
         const sway = Math.sin(this.clock * 11 + b.phase) * 3;
         const flicker = 1 + Math.sin(this.clock * 17 + b.phase) * 0.15;
         const size = (b.k === 1 ? 8 : 6) * flicker;
         const height = (b.k === 1 ? 22 : 14) * flicker;
-        this.tmpPosition.set(b.x + (b.k - 1) * 6 + sway, b.h + 31 + height / 2 + Math.sin(this.clock * 8 + b.phase) * 2, b.z + (b.k - 1) * 4);
-        this.tmpScale.set(size, height, size);
-        this.tmpMatrix.compose(this.tmpPosition, this.tmpQuaternion, this.tmpScale);
+        e[0] = size; e[5] = height; e[10] = size;
+        e[12] = b.x + (b.k - 1) * 6 + sway;
+        e[13] = b.h + 31 + height / 2 + Math.sin(this.clock * 8 + b.phase) * 2;
+        e[14] = b.z + (b.k - 1) * 4;
         flame.setMatrixAt(i, this.tmpMatrix);
       }
       if (this.brazierFlames.length) flame.instanceMatrix.needsUpdate = true;
@@ -10747,12 +10950,13 @@ R.hero=function(base){return base;}(R.hero);
       const P = this.particles;
       if(!P.active.size){P.mesh.count=0;P.mesh.visible=false;P.cursor=0;return;}
       let highest=-1;
+      const e = this.tmpMatrix.elements;
+      e[1] = e[2] = e[3] = e[4] = e[6] = e[7] = e[8] = e[9] = e[11] = 0; e[15] = 1;
       for (const i of P.active) {
         P.life[i] -= dt;
         if (P.life[i] <= 0) {
-          P.active.delete(i);this.tmpPosition.set(0, -5000, 0);
-          this.tmpScale.set(0.001, 0.001, 0.001);
-          this.tmpMatrix.compose(this.tmpPosition, this.tmpQuaternion, this.tmpScale);
+          P.active.delete(i);
+          e[0] = e[5] = e[10] = 0.001; e[12] = 0; e[13] = -5000; e[14] = 0;
           P.mesh.setMatrixAt(i, this.tmpMatrix);
           continue;
         }
@@ -10762,9 +10966,8 @@ R.hero=function(base){return base;}(R.hero);
         P.pz[i] += P.vz[i] * dt;
         const k = P.life[i] / P.maxLife[i];
         const s = P.size[i] * (0.4 + 0.6 * k);
-        this.tmpPosition.set(P.px[i], P.py[i], P.pz[i]);
-        this.tmpScale.set(s, s, s);
-        this.tmpMatrix.compose(this.tmpPosition, this.tmpQuaternion, this.tmpScale);
+        e[0] = e[5] = e[10] = s;
+        e[12] = P.px[i]; e[13] = P.py[i]; e[14] = P.pz[i];
         P.mesh.setMatrixAt(i, this.tmpMatrix);
       }
       P.mesh.count=highest+1;P.mesh.visible=highest>=0;P.mesh.instanceMatrix.needsUpdate=true;if(highest<0)P.cursor=0;
@@ -11322,7 +11525,11 @@ R.hero=function(base){return base;}(R.hero);
       m.movePhase = (m.movePhase || 0) + moved * 0.055;
       const phase = Number.isFinite(u.walk) && u.walk > 0 ? u.walk * 10 : m.movePhase;
       const stride = walking ? Math.sin(phase) * 0.5 : 0;
-      const terrainKind = I.terrainAt(x, z).kind;
+      let terrainKind = m.lastTerrainKind;
+      if (terrainKind === undefined || m.lastTKX !== x || m.lastTKZ !== z) {
+        terrainKind = I.terrainAt(x, z).kind;
+        m.lastTKX = x; m.lastTKZ = z; m.lastTerrainKind = terrainKind;
+      }
       const wet = WATER_KINDS.has(terrainKind) && terrainKind !== 'ice';
       if(m.idlePhase===undefined){let phaseHash=2166136261;for(const ch of String(u.id??key))phaseHash=Math.imul(phaseHash^ch.charCodeAt(0),16777619);m.idlePhase=(phaseHash>>>0)/4294967296*TAU;}
       const bob=walking?Math.abs(Math.sin(phase))*(wet?2:5):Math.sin(t*2.2+m.idlePhase)*1.4;
@@ -11411,7 +11618,8 @@ R.hero=function(base){return base;}(R.hero);
         const sc = 46 + Math.sin(t * 5) * 3;
         m.selectedRing.scale.set(sc, sc, sc);
       }
-      const near = Math.hypot(x - this.smoothTarget.x, z - this.smoothTarget.z) < 1600;
+      const ndx = x - this.smoothTarget.x, ndz = z - this.smoothTarget.z;
+      const near = ndx * ndx + ndz * ndz < 2560000;
       if(team!=='hero'){
         const hpMax=Math.max(1,Number(u.maxHp)||100),hp=u.hp===undefined||u.hp===null?1:clamp(u.hp/hpMax,0,1);
         const show=near&&hp<(team==='enemy'?.999:.98);
@@ -11435,20 +11643,20 @@ R.hero=function(base){return base;}(R.hero);
 
       // Whole-body status glow: hit flash, burning, frozen/slowed, or post-respawn protection.
       m.flash = Math.max(0, (m.flash || 0) - dt * 5);
-      const e = m.mat.emissive;
+      const e = m.mat.emissive, ts = this._terrainScratch;
       if (m.flash > 0) {
-        e.set('#ff3d2a');
+        e.copy(ts.emHit);
         m.mat.emissiveIntensity = 0.85 * m.flash;
       } else if (team === 'enemy' && u.burn > 0) {
-        e.set('#ff5a1a');
+        e.copy(ts.emBurn);
         m.mat.emissiveIntensity = 0.4 + 0.25 * Math.sin(t * 20);
       } else if (team === 'enemy' && u.slow > 0) {
-        e.set('#50b9ff');
+        e.copy(ts.emSlow);
         m.mat.emissiveIntensity = 0.45;
       } else if (team === 'hero' && u.invincible > 0) {
-        e.set('#7fb4ff');
+        e.copy(ts.emInvinc);
         m.mat.emissiveIntensity = 0.28 + 0.2 * Math.sin(t * 12);
-      } else {
+      } else if (m.mat.emissiveIntensity !== 0) {
         m.mat.emissiveIntensity = 0;
       }
 
@@ -11888,12 +12096,19 @@ R.hero=function(base){return base;}(R.hero);
 
     renderTerritories(centerX, centerZ) {
       const w = this.world;
-      for (const region of I.REGIONS) {
-        if (Math.hypot(region.x - centerX, region.y - centerZ) > 2600) continue;
+      const regions = I.REGIONS;
+      const claims = w.territories;
+      const myOwner = w.ownerId || 'offline-hero';
+      const curRegionIdx = w.currentRegion()?.index;
+      const tx = this.smoothTarget.x, tz = this.smoothTarget.z;
+      for (let i = 0; i < regions.length; i += 1) {
+        const region = regions[i];
+        const rdx = region.x - centerX, rdz = region.y - centerZ;
+        if (rdx * rdx + rdz * rdz > 6760000) continue;
         const key = `territory:${region.index}`;
         let rec = this.entities.get(key);
-        const claim = w.territories?.[region.index];
-        const own = claim?.ownerId === (w.ownerId || 'offline-hero');
+        const claim = claims?.[region.index];
+        const own = claim?.ownerId === myOwner;
         const color = claim?.ownerId ? (own ? '#9ee67c' : '#e2a382') : '#e6dfb9';
         if (!rec) {
           const g = new THREE.Group();
@@ -11934,30 +12149,36 @@ R.hero=function(base){return base;}(R.hero);
           label.position.y = 230;
           label.visible = false;
           g.add(label);
-          rec = { key, type: 'territory', model: g, stamp: this.epoch, pylon, ring, label, beam, flag };
+          rec = { key, type: 'territory', model: g, stamp: this.epoch, pylon, ring, label, beam, flag, lastColor: color };
           this.entities.set(key, rec);
           this.actorGroup.add(g);
         }
         rec.stamp = this.epoch;
         const gy = this.staticHeight(rec,region.x,region.y);
-        rec.model.position.set(region.x, gy, region.y);
-        rec.pylon.material = this.noCut(() => this.material(color, { emissive: color, emissiveIntensity: 0.7 }));
+        if (rec.model.position.x !== region.x || rec.model.position.y !== gy || rec.model.position.z !== region.y) {
+          rec.model.position.set(region.x, gy, region.y);
+        }
+        if (rec.lastColor !== color) {
+          rec.lastColor = color;
+          rec.pylon.material = this.noCut(() => this.material(color, { emissive: color, emissiveIntensity: 0.7 }));
+          rec.ring.material.color.set(color);
+          rec.beam.material.color.set(color);
+          rec.flag.material = this.material(color);
+        }
         rec.pylon.rotation.y += this.frameDt * 0.7;
         // Floats well above head height, so walking onto the pedestal never clips through it.
         rec.pylon.position.y = 225 + Math.sin(this.clock * 1.8 + region.index) * 8;
-        rec.ring.material.color.set(color);
         rec.ring.material.opacity = 0.4 + Math.sin(this.clock * 2.4 + region.index * 2) * 0.12;
         rec.beam.visible = !!claim?.ownerId;
         if (rec.beam.visible) {
-          rec.beam.material.color.set(color);
           const sc = 1 + Math.sin(this.clock * 3 + region.index) * 0.08;
           rec.beam.scale.set(sc, 1, sc);
         }
-        rec.flag.material = this.material(color);
-        const near = Math.hypot(region.x - this.smoothTarget.x, region.y - this.smoothTarget.z) < 1300;
+        const ndx = region.x - tx, ndz = region.y - tz;
+        const near = ndx * ndx + ndz * ndz < 1690000;
         if (!claim?.ownerId) {
           this.setLabel(rec.label, 'UNCLAIMED · HOLD 5S', '#e6dfb9');
-          rec.label.visible = near && this.world.currentRegion()?.index !== region.index;
+          rec.label.visible = near && curRegionIdx !== region.index;
         } else if (!own) {
           this.setLabel(rec.label, String(claim.name || 'CLAIMED').toUpperCase().slice(0, 20), '#e2a382');
           rec.label.visible = near;
@@ -12079,11 +12300,13 @@ R.hero=function(base){return base;}(R.hero);
 
     renderPaths() {
       const selected = this.world.selectedUnits?.() || [];
-      for (const u of selected) {
-        if (!['move','attackMove'].includes(u.order) || !u.path?.length) continue;
+      for (let i = 0; i < selected.length; i += 1) {
+        const u = selected[i];
+        const path = u.path;
+        if (!['move','attackMove'].includes(u.order) || !path?.length) continue;
         const key = `route:${u.id}`;
-        const last = u.path[u.path.length - 1];
-        const sig=u.order+':'+u.path.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(';');
+        const first = path[0], last = path[path.length - 1];
+        const len = path.length;
         let rec = this.entities.get(key);
         if (!rec) {
           const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#f8edbb', dashSize: 18, gapSize: 16, transparent: true, opacity: 0.85 }));
@@ -12091,15 +12314,17 @@ R.hero=function(base){return base;}(R.hero);
           marker.rotation.x = -Math.PI / 2;
           const g = new THREE.Group();
           g.add(line, marker);
-          rec = { key, type: 'route', model: g, stamp: this.epoch, line, marker, sig: '' };
+          rec = { key, type: 'route', model: g, stamp: this.epoch, line, marker, pOrder: '', pLen: -1, pFX: NaN, pFY: NaN, pLX: NaN, pLY: NaN };
           this.entities.set(key, rec);
           this.actorGroup.add(g);
           this.markOrder(last.x, last.y, u.order === 'attackMove' ? 'attack' : 'move');
         }
         rec.stamp = this.epoch;
-        if (rec.sig !== sig) {
-          rec.sig = sig;
-          const pts = [{ x: u.x, z: u.y }, ...u.path.map((p) => ({ x: p.x, z: p.y }))];
+        const fx = Math.round(first.x), fy = Math.round(first.y), lx = Math.round(last.x), ly = Math.round(last.y);
+        if (rec.pOrder !== u.order || rec.pLen !== len || rec.pFX !== fx || rec.pFY !== fy || rec.pLX !== lx || rec.pLY !== ly) {
+          rec.pOrder = u.order; rec.pLen = len; rec.pFX = fx; rec.pFY = fy; rec.pLX = lx; rec.pLY = ly;
+          const pts = [{ x: u.x, z: u.y }];
+          for (let j = 0; j < len; j += 1) pts.push({ x: path[j].x, z: path[j].y });
           rec.line.geometry.dispose();
           rec.line.geometry = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x, this.groundHeight(p.x, p.z) + 6, p.z)));
           rec.line.computeLineDistances();
@@ -12112,7 +12337,12 @@ R.hero=function(base){return base;}(R.hero);
 
     renderBolts() {
       const bolts = this.world.v11Bolts || [];
-      for (const b of bolts) {
+      if (!bolts.length && !this.boltMeshes.size) return;
+      const alive = this._boltSet || (this._boltSet = new Set());
+      alive.clear();
+      for (let i = 0; i < bolts.length; i += 1) {
+        const b = bolts[i];
+        alive.add(b);
         let rec = this.boltMeshes.get(b);
         if (!rec) {
           const mesh = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: b.color || '#ffffff', transparent: true, toneMapped: false, depthWrite: false }));
@@ -12133,7 +12363,7 @@ R.hero=function(base){return base;}(R.hero);
         rec.mesh.material.opacity = clamp(b.life / 0.17, 0, 1);
       }
       for (const [k, rec] of this.boltMeshes) {
-        if (bolts.includes(k)) continue;
+        if (alive.has(k)) continue;
         this.fxGroup.remove(rec.mesh);
         rec.mesh.material.dispose();
         this.boltMeshes.delete(k);
@@ -12169,7 +12399,7 @@ R.hero=function(base){return base;}(R.hero);
       }
     }
 
-    nearbyResources(world,x,z,r){const nodes=world.nodes||[],cell=1200,now=performance.now();let cache=this.v80ResourceIndex;if(!cache||cache.world!==world||cache.nodes!==nodes||cache.length!==nodes.length||now-cache.at>=5000){const buckets=new Map();let padding=0;for(let i=0;i<nodes.length;i++){const n=nodes[i];if(!Number.isFinite(n?.x)||!Number.isFinite(n?.y))continue;const key=Math.floor(n.x/cell)+','+Math.floor(n.y/cell);let list=buckets.get(key);if(!list)buckets.set(key,list=[]);list.push(i);padding=Math.max(padding,Number.isFinite(n.radius)?n.radius:0);}cache=this.v80ResourceIndex={world,nodes,length:nodes.length,at:now,buckets,padding,key:'',candidates:[]};}const reach=r+cache.padding,x0=Math.floor((x-reach)/cell),x1=Math.floor((x+reach)/cell),z0=Math.floor((z-reach)/cell),z1=Math.floor((z+reach)/cell),key=[x0,x1,z0,z1].join(',');if(cache.key!==key){const indices=[];for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){const list=cache.buckets.get(i+','+j);if(list)for(const idx of list)indices.push(idx);}indices.sort((a,b)=>a-b);cache.candidates=indices.map(i=>nodes[i]);cache.key=key;}return cache.candidates;}
+    nearbyResources(world,x,z,r){const nodes=world.nodes||[],cell=1200,now=performance.now();let cache=this.v80ResourceIndex;if(!cache||cache.world!==world||cache.nodes!==nodes||cache.length!==nodes.length||now-cache.at>=5000){const buckets=new Map();let padding=0;for(let i=0;i<nodes.length;i++){const n=nodes[i];if(!Number.isFinite(n?.x)||!Number.isFinite(n?.y))continue;const key=Math.floor(n.x/cell)*100003+Math.floor(n.y/cell);let list=buckets.get(key);if(!list)buckets.set(key,list=[]);list.push(i);padding=Math.max(padding,Number.isFinite(n.radius)?n.radius:0);}cache=this.v80ResourceIndex={world,nodes,length:nodes.length,at:now,buckets,padding,key:'',candidates:[]};}const reach=r+cache.padding,x0=Math.floor((x-reach)/cell),x1=Math.floor((x+reach)/cell),z0=Math.floor((z-reach)/cell),z1=Math.floor((z+reach)/cell),key=x0+','+x1+','+z0+','+z1;if(cache.key!==key){const indices=[];for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){const list=cache.buckets.get(i*100003+j);if(list)for(let k=0;k<list.length;k++)indices.push(list[k]);}indices.sort((a,b)=>a-b);const cand=new Array(indices.length);for(let k=0;k<indices.length;k++)cand[k]=nodes[indices[k]];cache.candidates=cand;cache.key=key;}return cache.candidates;}
     syncWorld() {
       const w = this.world;
       this.epoch += 1;
@@ -12180,6 +12410,7 @@ R.hero=function(base){return base;}(R.hero);
       this.ensureChunks(centerX, centerZ);
       this.renderBraziers(centerX, centerZ);
       const viewRadius = clamp(this.cameraDistance * 2.6, 3000, 9000);
+      const vr2 = viewRadius * viewRadius;
       this.v78View={x:centerX,z:centerZ,r:viewRadius+1200};
 
       this.actor('hero:local', w.hero, 'hero', 'hero', '', '');
@@ -12196,21 +12427,34 @@ R.hero=function(base){return base;}(R.hero);
         this.burst(w.hero.x, gy + 60, w.hero.y, ['#ffe27a', '#fff6c8', '#d8ad49'], 26, { speed: 200, up: 320, life: 1.1, size: 10, spread: 40 });
       }
       this.lastLevel = w.level;
-      for (const soldier of w.soldiers || []) {
-        if (Math.hypot(soldier.x - centerX, soldier.y - centerZ) > viewRadius && !this.world.selected?.has(soldier.id)) continue;
+      const soldiers = w.soldiers || [];
+      for (let i = 0; i < soldiers.length; i += 1) {
+        const soldier = soldiers[i];
+        const dx = soldier.x - centerX, dz = soldier.y - centerZ;
+        if (dx * dx + dz * dz > vr2 && !w.selected?.has(soldier.id)) continue;
         this.actor(`soldier:${soldier.id}`, soldier, 'ally', 'soldier', (I.TROOP_TYPES[soldier.variant]?.label || 'SOLDIER').toUpperCase(), soldier.variant || 'standard');
       }
-      for (const other of w.remotePlayers || []) {
-        if (other.hero && Math.hypot(other.hero.x - centerX, other.hero.y - centerZ) < viewRadius) {
-          const nm = `${String(other.name || 'PLAYER').slice(0, 14)}${other.kind === 'ai' ? ' [AI]' : ''}`;
-          this.actor(`remote:${other.id}:hero`, other.hero, 'hero', 'hero', nm, other.kind || 'standard');
+      const remotes = w.remotePlayers || [];
+      for (let i = 0; i < remotes.length; i += 1) {
+        const other = remotes[i];
+        if (other.hero) {
+          const dx = other.hero.x - centerX, dz = other.hero.y - centerZ;
+          if (dx * dx + dz * dz < vr2) {
+            const nm = `${String(other.name || 'PLAYER').slice(0, 14)}${other.kind === 'ai' ? ' [AI]' : ''}`;
+            this.actor(`remote:${other.id}:hero`, other.hero, 'hero', 'hero', nm, other.kind || 'standard');
+          }
         }
-        for (const u of other.soldiers || []) {
-          if (Math.hypot(u.x - centerX, u.y - centerZ) > viewRadius) continue;
+        const rs = other.soldiers || [];
+        for (let j = 0; j < rs.length; j += 1) {
+          const u = rs[j];
+          const dx = u.x - centerX, dz = u.y - centerZ;
+          if (dx * dx + dz * dz > vr2) continue;
           this.actor(`remote:${other.id}:soldier:${u.id}`, u, 'enemy', 'soldier', '', u.variant || 'standard');
         }
       }
-      for (const e of w.enemies || []) {
+      const enemies = w.enemies || [];
+      for (let i = 0; i < enemies.length; i += 1) {
+        const e = enemies[i];
         const wasAlive = this.lastAlive.get(e.id);
         if (wasAlive && !e.alive) {
           const gy = this.groundHeight(e.x, e.y);
@@ -12218,7 +12462,9 @@ R.hero=function(base){return base;}(R.hero);
         }
         this.lastAlive.set(e.id, !!e.alive);
         if (this.lastAlive.size > 400) this.lastAlive.clear();
-        if (!e.alive || Math.hypot(e.x - centerX, e.y - centerZ) > viewRadius) continue;
+        if (!e.alive) continue;
+        const dx = e.x - centerX, dz = e.y - centerZ;
+        if (dx * dx + dz * dz > vr2) continue;
         this.actor(`enemy:${e.id}`, e, 'enemy', e.type, I.FOES?.[e.type]?.name || e.name || e.type, 'enemy');
       }
       for (const node of this.nearbyResources(w,centerX,centerZ,viewRadius)) {
@@ -12254,19 +12500,23 @@ R.hero=function(base){return base;}(R.hero);
 
     updateWater(dt) {
       const pulse = 0.88 + Math.sin(this.clock * 1.7) * 0.04;
-      for(const m of this.waterMeshes)if(m.material&&!m.userData.v85Ice&&m.material.transparent)m.material.opacity=pulse;
+      if (this.lastWaterPulse === undefined || Math.abs(pulse - this.lastWaterPulse) >= 0.0005 || this.lastWaterCount !== this.waterMeshes.length) {
+        this.lastWaterPulse = pulse; this.lastWaterCount = this.waterMeshes.length;
+        for (let i = 0; i < this.waterMeshes.length; i += 1) { const m = this.waterMeshes[i]; if (m.material && !m.userData.v85Ice && m.material.transparent) m.material.opacity = pulse; }
+      }
       for (const e of this.lavaMats) e.mat.emissiveIntensity = 1.0 + Math.sin(this.clock * 3.2 + e.phase) * 0.35;
       for (const e of this.lavaLights) e.light.intensity = 40 + Math.sin(this.clock * 9 + e.phase) * 9 + Math.sin(this.clock * 23 + e.phase * 2) * 4;
       if(this.sparkles){const pressure=this.v76Pressure||0;this.sparkles.visible=pressure<3;const interval=pressure>=2?.10:.033;
       if(this.sparkData.length&&this.sparkles.visible&&(this.v82SparkMesh!==this.sparkles||this.clock<(this.v82SparkAt||0)||this.clock-(this.v82SparkAt||0)>=interval)){this.v82SparkMesh=this.sparkles;this.v82SparkAt=this.clock;
+        const e = this.tmpMatrix.elements;
+        e[1] = e[2] = e[3] = e[4] = e[6] = e[7] = e[8] = e[9] = e[11] = 0; e[15] = 1;
         for (let i = 0; i < this.sparkData.length; i += 1) {
           const s = this.sparkData[i];
           const x = s.x + Math.sin(this.clock * 0.7 + s.phase) * 24 + ((this.clock * s.speed + s.phase * 40) % 120) - 60;
           const tw = 0.5 + 0.5 * Math.sin(this.clock * 3 + s.phase * 3);
-          this.tmpPosition.set(x, -9 + Math.sin(this.clock * 2 + s.phase) * 1.5, s.z);
           const sc = 5 + tw * 7;
-          this.tmpScale.set(sc, 1.6, sc * 0.6);
-          this.tmpMatrix.compose(this.tmpPosition, this.tmpQuaternion, this.tmpScale);
+          e[0] = sc; e[5] = 1.6; e[10] = sc * 0.6;
+          e[12] = x; e[13] = -9 + Math.sin(this.clock * 2 + s.phase) * 1.5; e[14] = s.z;
           this.sparkles.setMatrixAt(i, this.tmpMatrix);
         }
         this.sparkles.instanceMatrix.needsUpdate = true;
@@ -12347,7 +12597,7 @@ R.hero=function(base){return base;}(R.hero);
       this.updateClouds(dt);
       const shadowNow=performance.now(),anyMoving=this.world.hero.walking||(this.world.soldiers||[]).some(u=>u.walking);
       const shadowInterval=this.qualityPreset==='ultra'?(anyMoving?45:100):this.qualityPreset==='high'?(anyMoving?75:150):(anyMoving?100:200);
-      if(this.renderer.shadowMap.enabled&&(this.shadowDirty||shadowNow-(this.v76LastShadow||0)>=shadowInterval)){this.renderer.shadowMap.needsUpdate=true;this.shadowDirty=false;this.v76LastShadow=shadowNow;}
+      if(this.renderer.shadowMap.enabled&&(this.shadowDirty||((this.shadowPanDirty||false)&&shadowNow-(this.v76LastShadow||0)>=shadowInterval))){this.renderer.shadowMap.needsUpdate=true;this.shadowDirty=false;this.shadowPanDirty=false;this.v76LastShadow=shadowNow;}
       if (this.contextLost) return;
       const start=performance.now();this.renderer.render(this.scene, this.camera);const end=performance.now();
       const perf=this.v78Perf||(this.v78Perf={samples:[],last:0,index:0,submitMs:0,frames:0});const gap=end-perf.last;perf.last=end;perf.submitMs=end-start;perf.cpuSyncMs=syncEnd-syncStart;perf.cpuEffectsMs=start-syncEnd;perf.cpuFrameMs=end-frameStart;perf.frames++;if(gap>0&&gap<1000){perf.samples[perf.index]=gap;perf.index=(perf.index+1)%180;}
@@ -12458,7 +12708,8 @@ R.hero=function(base){return base;}(R.hero);
     }
   }
   wasGameplay=activeGameplay;
-  const menusOpen=!!document.querySelector('.overlay:not([hidden]), #v33Roadmap:not([hidden]), #ilmSeasonModal:not([hidden])');
+  let menuNodes=frame._menuNodes;if(!menuNodes||menuNodes.length<2){menuNodes=frame._menuNodes=Array.from(document.querySelectorAll('.overlay, #v33Roadmap, #ilmSeasonModal'));}
+  let menusOpen=false;for(let i=0;i<menuNodes.length;i++)if(!menuNodes[i].hidden){menusOpen=true;break;}
   const offlinePlayable=mode==='solo';
   const offlinePaused=!offlinePlayable||menusOpen||document.hidden||!!renderer.contextLost;
   stage='simulation';if(!net.active){if(!offlinePaused)world.step(dt,controls.snapshot());}
@@ -13966,15 +14217,31 @@ const $=v=>{try{return localStorage.getItem('ilmpire:v27:'+v);}catch{return null
 let desired=$('framecap')||'60';if(!['0','30','45','60'].includes(desired))desired='60';cap.value=desired;
 cap.addEventListener('change',()=>{try{localStorage.setItem('ilmpire:v27:framecap',cap.value);}catch{}});
 lights.checked=$('lights')!=='false';lights.addEventListener('change',()=>{try{localStorage.setItem('ilmpire:v27:lights',String(lights.checked));}catch{}});
-const originalRender=render.draw.bind(render);let lastRendered=0;
+const originalRender=render.draw.bind(render);let lastRendered=0,lastEnableLight=null,lastCloudsVis=null,lastBrazierArr=null,lastBrazierLen=-1,lastLavaArr=null,lastLavaLen=-1,lastCloudsArr=null,lastCloudsLen=-1;
 render.draw=function(){
  const frame=performance.now(),max=Number(cap.value);
  if(max>0&&frame-lastRendered<1000/max-1.5)return;
  lastRendered=frame;
  const enableLight=lights.checked&&render.qualityPreset!=='low';
- for(const b of render.brazierLights||[])b.visible=enableLight;
- for(const l of render.lavaLights||[])l.light.visible=enableLight;
- if(render.clouds){for(const c of render.clouds)c.g.visible=render.qualityPreset!=='low';}
+ const braziers=render.brazierLights;
+ if(braziers&&(enableLight!==lastEnableLight||braziers!==lastBrazierArr||braziers.length!==lastBrazierLen)){
+  for(let i=0;i<braziers.length;i++)braziers[i].visible=enableLight;
+  lastBrazierArr=braziers;lastBrazierLen=braziers.length;
+ }
+ const lavas=render.lavaLights;
+ if(lavas&&(enableLight!==lastEnableLight||lavas!==lastLavaArr||lavas.length!==lastLavaLen)){
+  for(let i=0;i<lavas.length;i++)lavas[i].light.visible=enableLight;
+  lastLavaArr=lavas;lastLavaLen=lavas.length;
+ }
+ lastEnableLight=enableLight;
+ const clouds=render.clouds;
+ if(clouds){
+  const cloudsVis=render.qualityPreset!=='low';
+  if(cloudsVis!==lastCloudsVis||clouds!==lastCloudsArr||clouds.length!==lastCloudsLen){
+   for(let i=0;i<clouds.length;i++)clouds[i].g.visible=cloudsVis;
+   lastCloudsVis=cloudsVis;lastCloudsArr=clouds;lastCloudsLen=clouds.length;
+  }
+ }
  return originalRender();
 };
 // When Low quality is selected, lower cosmetic effects but keep hit/readability indicators.
@@ -14066,12 +14333,18 @@ const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat);postScene.add(qu
 let postSize={x:0,y:0};
 const nativeRender=gl.render.bind(gl);
 const state={enabled:false,bloom:false,ray:false,raySupported:!!gl.capabilities.isWebGL2,frames:0,postFrames:0,resizeCount:0,lastError:''};
-function sync(){terrainDetail.value=(r.v76Pressure||0)<2&&r.qualityPreset!=='low'?1:0;let q=r.qualityPreset||'low';state.enabled=q==='high'||q==='ultra';
- state.bloom=state.enabled&&bloomInput.checked&&(r.v76Pressure||0)<2&&!state.lastError;state.ray=q==='ultra'&&state.raySupported&&rayInput.checked&&(r.v76Pressure||0)<1&&!state.lastError;
+let lastSyncKey='',lastLabel='';
+function sync(){
+ const q=r.qualityPreset||'low',pressure=r.v76Pressure||0,bloomOn=bloomInput.checked,rayOn=rayInput.checked,err=state.lastError;
+ const key=q+'|'+pressure+'|'+(bloomOn?1:0)+'|'+(rayOn?1:0)+'|'+err;
+ if(key===lastSyncKey)return;
+ lastSyncKey=key;
+ terrainDetail.value=pressure<2&&q!=='low'?1:0;state.enabled=q==='high'||q==='ultra';
+ state.bloom=state.enabled&&bloomOn&&pressure<2&&!err;state.ray=q==='ultra'&&state.raySupported&&rayOn&&pressure<1&&!err;
  uniforms.rayStrength.value=state.ray?.75:0;
  uniforms.bloomStrength.value=state.bloom?.72:0;uniforms.bloomQuality.value=q==='ultra'?2:1;
- const test=state.ray?'Screen-space ray shadows active':(rayInput.checked?'Ray effect requires Ultra + WebGL2':'Off');
- const label=`${q.toUpperCase()} · ${test} · ${state.bloom?'glow on':'glow off'}`;if(readout.textContent!==label)readout.textContent=label;
+ const test=state.ray?'Screen-space ray shadows active':(rayOn?'Ray effect requires Ultra + WebGL2':'Off');
+ const label=`${q.toUpperCase()} · ${test} · ${state.bloom?'glow on':'glow off'}`;if(label!==lastLabel){lastLabel=label;readout.textContent=label;}
 }
 function ensureSize(){const dpr=gl.getPixelRatio(),w=Math.max(1,Math.floor(r.width*dpr)),h=Math.max(1,Math.floor(r.height*dpr));
  if(w!==postSize.x||h!==postSize.y){sceneTarget.setSize(w,h);postSize={x:w,y:h};uniforms.invSize.value.set(1/w,1/h);state.resizeCount++;}}
@@ -14300,17 +14573,22 @@ r.barracksModel=function(b,p){const g=oldBarracks(b,p);if(g.userData.v29Art)retu
  batchDecor(trim);return g;};
 // More natural debris, wildflower color and dimensional rock scatter with instancing.
 const oldFoliage=r.buildFoliage.bind(r);
-const instanceMatrix=new THREE.Matrix4(),instPos=new THREE.Vector3(),instScale=new THREE.Vector3(),instQuat=new THREE.Quaternion(),instColor=new THREE.Color();
+const instanceMatrix=new THREE.Matrix4(),v29ColorCache=new Map();
+const v29Hex=c=>{let col=v29ColorCache.get(c);if(!col){col=new THREE.Color(c);v29ColorCache.set(c,col);}return col;};
+const v29FlowerPalette=['#f5d883','#f8acc7','#d7b2fb','#f1f3e2'];
+function v29SetBoxMat(me,x,y,z,sx,sy,sz){me[0]=sx;me[1]=0;me[2]=0;me[3]=0;me[4]=0;me[5]=sy;me[6]=0;me[7]=0;me[8]=0;me[9]=0;me[10]=sz;me[11]=0;me[12]=x;me[13]=y;me[14]=z;me[15]=1;}
 function seed(a,b){let n=Math.sin(a*127.1+b*311.7)*43758.5453123;return n-Math.floor(n);}
 r.buildFoliage=function(cx,cz){const group=oldFoliage(cx,cz);if(!state.detail||r.qualityPreset==='low')return group;
  const rock=new THREE.InstancedMesh(rockGeometry,palette.stone,52),flower=new THREE.InstancedMesh(crystalGeometry,colorMat('#ffffff'),80);
- const span=720,tile=60;let rocks=0,flowers=0;
+ const span=720,tile=60,baseX=cx*span,baseZ=cz*span,me=instanceMatrix.elements;let rocks=0,flowers=0;
  for(let j=0;j<12;j++)for(let k=0;k<12;k++){
-  const xx=cx*span+(k+.5)*tile,zz=cz*span+(j+.5)*tile;
+  const xx=baseX+(k+.5)*tile,zz=baseZ+(j+.5)*tile;
   if(I.terrainAt(xx,zz).kind!=='land'||this.T.siteCleared(xx,zz)||I.nearestTrail(xx,zz)<90)continue;
-  const s=seed(xx*.19,zz*.17),ss=seed(xx*.41,zz*.27),biome=I.biomeAt(xx,zz),h=this.T.heightAtBlock(cx*12+k,cz*12+j);
-  if(s>.73&&rocks<52){const size=8+ss*9;instPos.set(xx-cx*span,h+size*.43,zz-cz*span);instScale.set(size,size*.65,size*.84);instanceMatrix.compose(instPos,instQuat,instScale);rock.setMatrixAt(rocks,instanceMatrix);rock.setColorAt(rocks,instColor.set(biome==='Frost'?'#cfdae1':biome==='Desert'?'#b5a17e':biome==='Lava'?'#5f4f4e':'#898c7d'));rocks++;}
-  if(biome!=='Lava'&&biome!=='Desert'&&s>.57&&flowers<80){const size=4+ss*5;instPos.set(xx-cx*span,h+7,zz-cz*span);instScale.set(size,8+ss*8,size);instanceMatrix.compose(instPos,instQuat,instScale);flower.setMatrixAt(flowers,instanceMatrix);flower.setColorAt(flowers,instColor.set(biome==='Frost'?'#f0f9ff':['#f5d883','#f8acc7','#d7b2fb','#f1f3e2'][Math.floor(ss*4)]));flowers++;}
+  const s=seed(xx*.19,zz*.17);if(s<=.57)continue;
+  const ss=seed(xx*.41,zz*.27),biome=I.biomeAt(xx,zz),h=this.T.heightAtBlock(cx*12+k,cz*12+j);
+  const lx=xx-baseX,lz=zz-baseZ;
+  if(s>.73&&rocks<52){const size=8+ss*9;v29SetBoxMat(me,lx,h+size*.43,lz,size,size*.65,size*.84);rock.setMatrixAt(rocks,instanceMatrix);rock.setColorAt(rocks,v29Hex(biome==='Frost'?'#cfdae1':biome==='Desert'?'#b5a17e':biome==='Lava'?'#5f4f4e':'#898c7d'));rocks++;}
+  if(biome!=='Lava'&&biome!=='Desert'&&flowers<80){const size=4+ss*5;v29SetBoxMat(me,lx,h+7,lz,size,8+ss*8,size);flower.setMatrixAt(flowers,instanceMatrix);flower.setColorAt(flowers,v29Hex(biome==='Frost'?'#f0f9ff':v29FlowerPalette[(ss*4)|0]));flowers++;}
  }
  rock.count=rocks;flower.count=flowers;
  for(const mesh of [rock,flower]){if(!mesh.count){mesh.dispose();continue;}mesh.castShadow=false;mesh.receiveShadow=true;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();group.add(mesh);}
@@ -14339,11 +14617,14 @@ function animateWaterMaterial(mat){if(!mat||mat.userData.v29Water)return;mat.use
     `);
  };
  mat.customProgramCacheKey=()=> 'ilmpire-v85-water';mat.needsUpdate=true;}
+const shoreGeo=new THREE.RingGeometry(.965,1.02,72);shoreGeo.userData.v29Shared=true;
+const shoreMat=new THREE.MeshBasicMaterial({color:'#d4eee1',transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide});
+(r.v81SharedMaterials||(r.v81SharedMaterials=new WeakSet())).add(shoreMat);
 const oldFeatures=r.buildFeatures.bind(r);
 r.buildFeatures=function(x,z){const result=oldFeatures(x,z);for(const mesh of this.waterMeshes)if(!mesh.userData.v85Ice)animateWaterMaterial(mesh.material);
  // Thin pale shoreline catches the light; it is not a collidable surface.
- for(const lake of I.WATER_LAKES){if(Math.hypot(lake.x-x,lake.y-z)>3780+Math.max(lake.rx,lake.ry)||lake.kind==='ice')continue;
-  const ring=new THREE.Mesh(new THREE.RingGeometry(.965,1.02,72),new THREE.MeshBasicMaterial({color:'#d4eee1',transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide}));
+ for(const lake of I.WATER_LAKES){if(lake.kind==='ice')continue;const dx=lake.x-x,dz=lake.y-z,lim=3780+(lake.rx>lake.ry?lake.rx:lake.ry);if(dx*dx+dz*dz>lim*lim)continue;
+  const ring=new THREE.Mesh(shoreGeo,shoreMat);
   ring.rotation.x=-Math.PI/2;ring.scale.set(lake.rx,lake.ry,1);ring.position.set(lake.x,-10.5,lake.y);this.featureGroup.add(ring);
  }
  return result;};
@@ -14356,10 +14637,10 @@ const fleckGeo=new THREE.BufferGeometry();fleckGeo.setAttribute('position',new T
 const fleckMaterial=new THREE.PointsMaterial({color:'#dcebbf',size:10,map:fleckTex,transparent:true,opacity:.48,depthWrite:false,blending:THREE.NormalBlending,sizeAttenuation:true,fog:true});
 const flecks=new THREE.Points(fleckGeo,fleckMaterial);flecks.frustumCulled=false;r.scene.add(flecks);
 const weatherStyles={Forest:['#d8edb0',.39,8],Meadow:['#ecf1ad',.32,7],Desert:['#e6c48d',.33,11],Frost:['#effaff',.65,13],Lava:['#ffae75',.43,12]};
-let weatherMark=0;
+let weatherMark=0,lastFleckBiome='';
 function updateWeather(biome){const q=r.qualityPreset,pressure=r.v76Pressure||0,num=state.weather&&!state.reduceMotion&&pressure<3?Math.floor((q==='ultra'?160:q==='high'?110:q==='medium'?55:0)*(pressure>=2?.35:1)):0;
  flecks.visible=num>0;fleckGeo.setDrawRange(0,num);if(!num)return;
- const cfg=weatherStyles[biome]||['#e4edc1',.30,8];fleckMaterial.color.set(cfg[0]);fleckMaterial.opacity=cfg[1];fleckMaterial.size=cfg[2];
+ if(biome!==lastFleckBiome){lastFleckBiome=biome;const cfg=weatherStyles[biome]||['#e4edc1',.30,8];fleckMaterial.color.set(cfg[0]);fleckMaterial.opacity=cfg[1];fleckMaterial.size=cfg[2];}
  const gY=r.groundHeight(r.smoothTarget.x,r.smoothTarget.z);flecks.position.set(r.smoothTarget.x,gY+80,r.smoothTarget.z);
  if(r.clock<weatherMark)weatherMark=r.clock-.055;if(r.clock-weatherMark<.055)return;const dt=Math.min(.10,r.clock-weatherMark);weatherMark=r.clock;
  for(let j=0;j<num;j++){const d=fleckData[j],v=(d.s-.5)*2;
@@ -14376,7 +14657,8 @@ const cFog=new THREE.Color(),cTop=new THREE.Color(),cMid=new THREE.Color(),cBot=
 const sunrise=new THREE.Color('#efb881'),sunset=new THREE.Color('#e7a38b'),nightTop=new THREE.Color('#111a34'),nightMid=new THREE.Color('#253b56'),nightBot=new THREE.Color('#5a5a72');
 let frame=0,lastBiome='';const blendTop=new THREE.Color(),blendMid=new THREE.Color(),blendBot=new THREE.Color(),blendFog=new THREE.Color();let blendReady=false;
 const sky=r.sky.material;sky.uniforms.v85Sun=waterSun;sky.uniforms.v85Light=waterLight;sky.fragmentShader='uniform vec3 top,mid,bot,v85Sun; uniform float v85Light; varying vec3 vP; void main(){vec3 d=normalize(vP);float h=clamp(d.y,-1.0,1.0);vec3 c=mix(bot,mid,smoothstep(-.02,.22,h));c=mix(c,top,smoothstep(.22,.78,h));float sun=max(dot(d,v85Sun),0.0);c+=vec3(1.0,.72,.36)*pow(sun,24.0)*.11*v85Light;c+=vec3(1.0,.92,.65)*smoothstep(.9991,.9996,sun)*.95*v85Light;gl_FragColor=vec4(c,1.0);\n#include <colorspace_fragment>\n}';sky.toneMapped=false;sky.needsUpdate=true;
-function renderAtmosphere(){const biome=I.biomeAt(r.smoothTarget.x,r.smoothTarget.z)||'Meadow',palette=envColors[biome]||envColors.Meadow;
+let lastAtmoCellX=NaN,lastAtmoCellZ=NaN,cachedAtmoBiome='Meadow';
+function renderAtmosphere(){const stx=r.smoothTarget.x,stz=r.smoothTarget.z,cx=Math.floor(stx/64),cz=Math.floor(stz/64);if(cx!==lastAtmoCellX||cz!==lastAtmoCellZ){lastAtmoCellX=cx;lastAtmoCellZ=cz;cachedAtmoBiome=I.biomeAt(stx,stz)||'Meadow';}const biome=cachedAtmoBiome,palette=envColors[biome]||envColors.Meadow;
  const clock=Date.now()%600000,night=clock>=390000;
  const dusk=clock<100000?Math.max(0,1-clock/100000):clock>320000&&clock<390000?Math.min(1,(clock-320000)/70000):0;
  const warm=night?0:Math.max(0,Math.min(1,dusk));
@@ -14419,7 +14701,7 @@ function syncUI(){document.body.classList.toggle('v29-low-transparency',state.op
 }
 const qualitySelect=document.getElementById('v26GraphicsPreset');qualitySelect?.addEventListener('change',()=>{syncUI();r.featureKey='';});
 const oldQuality=root.__ilmpireV26?.apply;if(oldQuality)root.__ilmpireV26.apply=function(q){const out=oldQuality(q);syncUI();r.featureKey='';return out;};
-const oldDispose=r.dispose.bind(r);r.dispose=function(){r.scene.remove(flecks);boxGeometry.dispose();rockGeometry.dispose();crystalGeometry.dispose();capeGeometry.dispose();shadowGeo.dispose();shadowMat.dispose();shadowTexture.dispose();fleckGeo.dispose();fleckMaterial.dispose();fleckTex.dispose();return oldDispose();};
+const oldDispose=r.dispose.bind(r);r.dispose=function(){r.scene.remove(flecks);boxGeometry.dispose();rockGeometry.dispose();crystalGeometry.dispose();capeGeometry.dispose();shadowGeo.dispose();shadowMat.dispose();shadowTexture.dispose();fleckGeo.dispose();fleckMaterial.dispose();fleckTex.dispose();shoreGeo.dispose();shoreMat.dispose();return oldDispose();};
 syncUI();root.__ilmpireV29={get settings(){return {...state};},get stats(){return {biome:I.biomeAt(r.smoothTarget.x,r.smoothTarget.z),decorated:r.entities.size,weatherParticles:fleckGeo.drawRange.count,preset:r.qualityPreset,error:state.lastError||null};},set(key,value){if(!(key in controlsMap))return false;controlsMap[key].checked=!!value;controlsMap[key].dispatchEvent(new Event('change'));return true;}};
 })();
 </script>
@@ -14601,15 +14883,17 @@ r.actorModel=function(kind,team,variant,name){
  m.v30Sentinel=sent;
  return m;
 };
-const previousActor=r.actor.bind(r);
+const previousActor=r.actor.bind(r),v30a=new THREE.Vector3(),v30b=new THREE.Vector3();
 r.actor=function(key,u,team,kind,name,variant){
  const m=previousActor(key,u,team,kind,name,variant);
  const sent=m?.v30Sentinel;
- if(!sent)return m;
+ if(!sent||!sent.hero.visible)return m;
  // Original two-hand bones still update internally but never overlay the Sentinel.
- for(const a of m.twoHand.armParts)for(const piece of Object.values(a))piece.visible=false;
- const move=!!u?.walking||Math.hypot((u?.x??0)-(m.v30LastX??(u?.x??0)),(u?.y??0)-(m.v30LastZ??(u?.y??0)))>1.0;
- m.v30LastX=u?.x??0;m.v30LastZ=u?.y??0;
+ const armParts=m.twoHand.armParts;
+ for(let i=0;i<armParts.length;i++){const a=armParts[i];for(const k in a)a[k].visible=false;}
+ const ux=u?.x??0,uz=u?.y??0,dx=ux-(m.v30LastX??ux),dz=uz-(m.v30LastZ??uz);
+ const move=!!u?.walking||dx*dx+dz*dz>1;
+ m.v30LastX=ux;m.v30LastZ=uz;
  const t=r.clock,phase=m.movePhase||0,step=move?Math.sin(phase)*.32:0;
  const attack=Math.min(1,Math.max(0,Number(u?.punchRemaining||0)/.25,m.swingT||0));
  sent.legs[0].rotation.x=step;sent.legs[1].rotation.x=-step;
@@ -14624,7 +14908,7 @@ r.actor=function(key,u,team,kind,name,variant){
  const weapon=m.weaponType||'hammer';
  const useDetailedSword=weapon==='sword';
  sent.sword.visible=useDetailedSword;
- sent.shield.visible=['sword','hammer','dagger'].includes(weapon);
+ sent.shield.visible=weapon==='sword'||weapon==='hammer'||weapon==='dagger';
  // Reparent the game-owned weapon mount to the actual Sentinel hand.
  // The game still controls which weapon is equipped and applies all gameplay rules.
  if(m.weapon.parent!==sent.arms[1]){m.weapon.removeFromParent();sent.arms[1].add(m.weapon);}
@@ -14634,8 +14918,10 @@ r.actor=function(key,u,team,kind,name,variant){
  m.weapon.visible=!useDetailedSword;
  // Contact / hit-tests can query the precise sword hilt to hand alignment.
  sent.hero.updateWorldMatrix(true,true);
- sent.handGripDistance=sent.grip.getWorldPosition(new THREE.Vector3()).distanceTo(
-   sent.sword.localToWorld(sent.localHilt.clone()));
+ sent.grip.getWorldPosition(v30a);
+ v30b.copy(sent.localHilt);
+ sent.sword.localToWorld(v30b);
+ sent.handGripDistance=v30a.distanceTo(v30b);
  return m;
 };
 // All modifications are cosmetic. Expose a small test surface for visual regression.
@@ -15644,14 +15930,21 @@ function syncModels(renderer){
  if(renderer!==app.renderer)return;
  const center=renderer.placement?.active&&renderer.placement.camera?renderer.placement.camera:{x:world.hero.x,y:world.hero.y};
  const show=app.world===world&&globalThis.__ilmpireV31?.mode==='solo';
+ const vehLimit2=8500*8500,storyLimit2=8200*8200;
  for(const v of world.v37Vehicles){let m=modelCache.get(v.id);if(!m){m=makeModel(v.type);renderer.actorGroup.add(m);modelCache.set(v.id,m);}
-  m.visible=show&&dist(v,center)<8500;
-  m.position.set(v.x,renderer.groundHeight(v.x,v.y)+ (v.type==='skiff'?9:4),v.y);
+  const dx=v.x-center.x,dy=v.y-center.y,vis=show&&dx*dx+dy*dy<vehLimit2;
+  m.visible=vis;
+  if(!vis)continue;
+  const h=renderer.staticHeight?renderer.staticHeight(m.userData,v.x,v.y):renderer.groundHeight(v.x,v.y);
+  m.position.set(v.x,h+(v.type==='skiff'?9:4),v.y);
   m.rotation.y=-v.angle;
  }
  for(const s of storyDefs){let mesh=storyMeshes.get(s.id);if(!mesh){mesh=makeSiteModel(s);renderer.actorGroup.add(mesh);storyMeshes.set(s.id,mesh);}
-  mesh.visible=show&&dist(s,center)<8200;
-  mesh.position.set(s.x,renderer.groundHeight(s.x,s.y),s.y);
+  const dx=s.x-center.x,dy=s.y-center.y,vis=show&&dx*dx+dy*dy<storyLimit2;
+  mesh.visible=vis;
+  if(!vis)continue;
+  const h=renderer.staticHeight?renderer.staticHeight(mesh.userData,s.x,s.y):renderer.groundHeight(s.x,s.y);
+  mesh.position.set(s.x,h,s.y);
   if(mesh.userData.crystal)mesh.userData.crystal.rotation.y+=.012;
  }
 }
@@ -15743,10 +16036,13 @@ if(!I?.World||!app?.offlineWorld)return;
 const F=Math.sqrt(3000),legacyLimit=21504,original={},W=I.World.prototype;
 const offline=app.offlineWorld;
 const active=()=>app.world===offline && !app.network.active && globalThis.__ilmpireV31?.mode==='solo';
+const invF=1/F,creekArg={y:0};
 const dynamic=[ 'REGIONS','GROVE_CENTERS','GROVE_PITCH','DISTRICT_ROADS','WATER_LAKES','WATER_BRIDGES','MAIN_BRIDGES','CREEK_BRIDGES','SHARED_NODES'];
 for(const k of [...dynamic,'roadPoint','riverX','RIVER_X','CREEK_Y','terrainAt','terrainSpeed','terrainName','nearestTrail','biomeAt','landscapeWeights','clearFromTrail'])if(k in I)original[k]=I[k];
 const scaledPoint=p=>({...p,x:p.x*F,y:p.y*F});
 const regions=Object.freeze(original.REGIONS.map(r=>Object.freeze(scaledPoint(r))));
+const scaledPitch=original.GROVE_PITCH*F,regionByGridF=new Map();
+for(let i=0;i<regions.length;i++){const reg=regions[i];regionByGridF.set(Math.round(reg.x/scaledPitch)*100003+Math.round(reg.y/scaledPitch),reg);}
 const lakes=Object.freeze(original.WATER_LAKES.map(l=>Object.freeze({...l,x:l.x*F,y:l.y*F,rx:l.rx*F,ry:l.ry*F})));
 const bridges=Object.freeze(original.WATER_BRIDGES.map(b=>Object.freeze(scaledPoint(b))));
 const mainBridges=Object.freeze(original.MAIN_BRIDGES.map(b=>Object.freeze(scaledPoint(b))));
@@ -15755,19 +16051,18 @@ const groveCenters=Object.freeze(original.GROVE_CENTERS.map(p=>Object.freeze(p.m
 const scaledNodes=Object.freeze(original.SHARED_NODES.map(n=>Object.freeze(scaledPoint(n))));
 function def(k,fn){Object.defineProperty(I,k,{configurable:true,enumerable:true,get:fn});}
 for(const [k,val] of Object.entries({REGIONS:regions,GROVE_CENTERS:groveCenters,WATER_LAKES:lakes,WATER_BRIDGES:bridges,MAIN_BRIDGES:mainBridges,CREEK_BRIDGES:creekBridges,SHARED_NODES:scaledNodes}))def(k,()=>active()?val:original[k]);
-def('GROVE_PITCH',()=>active()?original.GROVE_PITCH*F:original.GROVE_PITCH);
+def('GROVE_PITCH',()=>active()?scaledPitch:original.GROVE_PITCH);
 def('WORLD_SCALE',()=>active()?F:1);
-const wrap=(name,fn)=>{if(typeof original[name]==='function')I[name]=(...args)=>active()?fn(...args):original[name](...args)};
-wrap('roadPoint',(road,t)=>scaledPoint(original.roadPoint(road,t)));
-wrap('RIVER_X',(y)=>F*original.RIVER_X(y/F));
-wrap('CREEK_Y',(r,x)=>F*original.CREEK_Y({...r,y:r.y/F},x/F));
-wrap('terrainAt',(x,y)=>original.terrainAt(x/F,y/F));
-wrap('terrainSpeed',(x,y,v)=>original.terrainSpeed(x/F,y/F,v));
-wrap('terrainName',(x,y)=>original.terrainName(x/F,y/F));
-wrap('nearestTrail',(x,y)=>F*original.nearestTrail(x/F,y/F));
-wrap('clearFromTrail',(x,y,r)=>original.clearFromTrail(x/F,y/F,r/F));
-wrap('biomeAt',(x,y)=>original.biomeAt(x/F,y/F));
-wrap('landscapeWeights',(x,y)=>original.landscapeWeights(x/F,y/F));
+if(typeof original.roadPoint==='function')I.roadPoint=(road,t)=>active()?scaledPoint(original.roadPoint(road,t)):original.roadPoint(road,t);
+if(typeof original.RIVER_X==='function')I.RIVER_X=(y)=>active()?F*original.RIVER_X(y*invF):original.RIVER_X(y);
+if(typeof original.CREEK_Y==='function')I.CREEK_Y=(r,x)=>{if(!active())return original.CREEK_Y(r,x);creekArg.y=r.y*invF;return F*original.CREEK_Y(creekArg,x*invF);};
+if(typeof original.terrainAt==='function')I.terrainAt=(x,y)=>active()?original.terrainAt(x*invF,y*invF):original.terrainAt(x,y);
+if(typeof original.terrainSpeed==='function')I.terrainSpeed=(x,y,v)=>active()?original.terrainSpeed(x*invF,y*invF,v):original.terrainSpeed(x,y,v);
+if(typeof original.terrainName==='function')I.terrainName=(x,y)=>active()?original.terrainName(x*invF,y*invF):original.terrainName(x,y);
+if(typeof original.nearestTrail==='function')I.nearestTrail=(x,y)=>active()?F*original.nearestTrail(x*invF,y*invF):original.nearestTrail(x,y);
+if(typeof original.clearFromTrail==='function')I.clearFromTrail=(x,y,r)=>active()?original.clearFromTrail(x*invF,y*invF,r*invF):original.clearFromTrail(x,y,r);
+if(typeof original.biomeAt==='function')I.biomeAt=(x,y)=>active()?original.biomeAt(x*invF,y*invF):original.biomeAt(x,y);
+if(typeof original.landscapeWeights==='function')I.landscapeWeights=(x,y)=>active()?original.landscapeWeights(x*invF,y*invF):original.landscapeWeights(x,y);
 // Existing saved resources remain keyed to deterministic node IDs. Preserve
 // harvest depletion through the map change without duplicating rare loot.
 const oldNodes=offline.nodes;const oldById=new Map(oldNodes.map(n=>[n.id,n]));
@@ -15788,9 +16083,9 @@ for(const enemy of offline.enemies||[]){
 }
 const oldRegion=W.currentRegion;
 W.currentRegion=function(){if(this!==offline||!active())return oldRegion.call(this);
- const ix=Math.round(this.hero.x/(original.GROVE_PITCH*F)),iy=Math.round(this.hero.y/(original.GROVE_PITCH*F));
- const r=regions.find(q=>q.x===ix*original.GROVE_PITCH*F&&q.y===iy*original.GROVE_PITCH*F);
- return r&&Math.abs(this.hero.x-r.x)<original.GROVE_PITCH*F/2&&Math.abs(this.hero.y-r.y)<original.GROVE_PITCH*F/2?r:null;
+ const ix=Math.round(this.hero.x/scaledPitch),iy=Math.round(this.hero.y/scaledPitch);
+ const r=regionByGridF.get(ix*100003+iy);
+ return r&&Math.abs(this.hero.x-r.x)<scaledPitch*0.5&&Math.abs(this.hero.y-r.y)<scaledPitch*0.5?r:null;
 };
 // Online servers keep the original boundary and lower soldier count.
 const oldBlocked=W.blocked;
@@ -17100,10 +17395,22 @@ function setClip(name){
  syncAnimationControls();
 }
 function identity(){return new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);}
-function multiply(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
+function multiply(a,b){
+ const o=new Float32Array(16);
+ const a00=a[0],a01=a[1],a02=a[2],a03=a[3],a10=a[4],a11=a[5],a12=a[6],a13=a[7],a20=a[8],a21=a[9],a22=a[10],a23=a[11],a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+ let b0=b[0],b1=b[1],b2=b[2],b3=b[3];
+ o[0]=a00*b0+a10*b1+a20*b2+a30*b3;o[1]=a01*b0+a11*b1+a21*b2+a31*b3;o[2]=a02*b0+a12*b1+a22*b2+a32*b3;o[3]=a03*b0+a13*b1+a23*b2+a33*b3;
+ b0=b[4];b1=b[5];b2=b[6];b3=b[7];
+ o[4]=a00*b0+a10*b1+a20*b2+a30*b3;o[5]=a01*b0+a11*b1+a21*b2+a31*b3;o[6]=a02*b0+a12*b1+a22*b2+a32*b3;o[7]=a03*b0+a13*b1+a23*b2+a33*b3;
+ b0=b[8];b1=b[9];b2=b[10];b3=b[11];
+ o[8]=a00*b0+a10*b1+a20*b2+a30*b3;o[9]=a01*b0+a11*b1+a21*b2+a31*b3;o[10]=a02*b0+a12*b1+a22*b2+a32*b3;o[11]=a03*b0+a13*b1+a23*b2+a33*b3;
+ b0=b[12];b1=b[13];b2=b[14];b3=b[15];
+ o[12]=a00*b0+a10*b1+a20*b2+a30*b3;o[13]=a01*b0+a11*b1+a21*b2+a31*b3;o[14]=a02*b0+a12*b1+a22*b2+a32*b3;o[15]=a03*b0+a13*b1+a23*b2+a33*b3;
+ return o;
+}
 function translation(v){const m=identity();m[12]=v[0];m[13]=v[1];m[14]=v[2];return m;}
 function rotations(a){
- const [x,y,z]=a,cx=Math.cos(x),sx=Math.sin(x),cy=Math.cos(y),sy=Math.sin(y),cz=Math.cos(z),sz=Math.sin(z);
+ const x=a[0],y=a[1],z=a[2],cx=Math.cos(x),sx=Math.sin(x),cy=Math.cos(y),sy=Math.sin(y),cz=Math.cos(z),sz=Math.sin(z);
  // Rz * Ry * Rx, column-major 4x4
  return new Float32Array([
  cz*cy,sz*cy,-sy,0,
@@ -17112,17 +17419,18 @@ function rotations(a){
  0,0,0,1]);
 }
 // ---- Anatomical weapon grip, support-arm IK, and continuous ground-contact correction. ----
-const vAdd=(a,b)=>a.map((n,i)=>n+b[i]);
-const vSub=(a,b)=>a.map((n,i)=>n-b[i]);
-const vScale=(a,s)=>a.map(n=>n*s);
-const vLength=a=>Math.hypot(...a);
-const vUnit=a=>vScale(a,1/Math.max(1e-8,vLength(a)));
+const vAdd=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const vSub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const vScale=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const vLength=a=>Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
+const vUnit=a=>{const inv=1/Math.max(1e-8,vLength(a));return[a[0]*inv,a[1]*inv,a[2]*inv];};
 function transformPoint(m,p){return[m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]];}
 function between(a,b){
  const u=vUnit(a),v=vUnit(b),c=clamp(dot(u,v),-1,1);
- let axis=c<-.9999?vUnit(cross(u,Math.abs(u[0])<.8?[1,0,0]:[0,0,1])):cross(u,v);
- const q=c<-.9999?[axis[0],axis[1],axis[2],0]:[axis[0],axis[1],axis[2],1+c];
- const norm=Math.hypot(...q)||1,[x,y,z,w]=q.map(a=>a/norm);
+ const axis=c<-.9999?vUnit(cross(u,Math.abs(u[0])<.8?[1,0,0]:[0,0,1])):cross(u,v);
+ const qx=axis[0],qy=axis[1],qz=axis[2],qw=c<-.9999?0:1+c;
+ const inv=1/(Math.sqrt(qx*qx+qy*qy+qz*qz+qw*qw)||1);
+ const x=qx*inv,y=qy*inv,z=qz*inv,w=qw*inv;
  return new Float32Array([1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w),0,
  2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w),0,
  2*(x*z+y*w),2*(y*z-x*w),1-2*(x*x+y*y),0,
@@ -17352,13 +17660,13 @@ function showAsset(model,asset){
  return state;
 }
 function chooseClip(state,unit,model,dt){
- const weapon=state.weapon,hp=Number(unit?.hp),jump=Math.max(0,Number(unit?.jumpHeight)||0);
+ const now=performance.now(),weapon=state.weapon,hp=Number(unit?.hp),jump=Math.max(0,Number(unit?.jumpHeight)||0);
  if(Number.isFinite(hp)&&hp<=0)return 'death';
- if(state.manual&&state.manualUntil>performance.now())return state.manual;
+ if(state.manual&&state.manualUntil>now)return state.manual;
  state.manual=null;
- if(Number.isFinite(hp)&&Number.isFinite(state.lastHp)&&hp<state.lastHp-0.1){state.hurtUntil=performance.now()+500;}
+ if(Number.isFinite(hp)&&Number.isFinite(state.lastHp)&&hp<state.lastHp-0.1){state.hurtUntil=now+500;}
  if(Number.isFinite(hp))state.lastHp=hp;
- if(state.hurtUntil>performance.now())return 'hurt';
+ if(state.hurtUntil>now)return 'hurt';
  const count=Number(unit?.punchCount)||0;
  const attacking=Number(unit?.punchRemaining)>0.025 || (Number(unit?.attackCd)||0)>0.05;
  if(count>state.lastPunch||attacking&&!state.lastAttacking){
@@ -17370,24 +17678,25 @@ function chooseClip(state,unit,model,dt){
    else if(weapon==='axe')state.combatClip='chop';
    else if(weapon==='hammer'||weapon==='battleaxe'||weapon==='greatsword'||weapon==='claymore')state.combatClip='heavy';
    else state.combatClip=count>0&&count%3===0?'combo':'slash';
-   state.combatUntil=performance.now()+Math.max(.36,Math.min(.95,seconds(state.combatClip)))*1000;
+   state.combatUntil=now+Math.max(.36,Math.min(.95,seconds(state.combatClip)))*1000;
    state.combatAt=0;
  }
  state.lastPunch=count;state.lastAttacking=attacking;
- if(state.combatClip&&performance.now()<state.combatUntil)return state.combatClip;
+ if(state.combatClip&&now<state.combatUntil)return state.combatClip;
  state.combatClip=null;
  if(jump>2)return 'jump';
- if(state.previousJump>2&&jump<2){state.landUntil=performance.now()+320;}
+ if(state.previousJump>2&&jump<2){state.landUntil=now+320;}
  state.previousJump=jump;
- if(state.landUntil>performance.now())return 'land';
+ if(state.landUntil>now)return 'land';
  if(weapon==='bow'&&Number(unit?.bowDraw)>0.04)return 'aim';
  const dx=Number(unit?.x)-state.lastX,dz=Number(unit?.y)-state.lastZ;
- const move=Number.isFinite(dx)&&Number.isFinite(dz)?Math.hypot(dx,dz)/Math.max(.004,dt):0;
+ const move=Number.isFinite(dx)&&Number.isFinite(dz)?Math.sqrt(dx*dx+dz*dz)/Math.max(.004,dt):0;
  if(move>560)return 'sprint';
  if(move>220)return 'run';
  if(unit?.walking||move>24)return 'walk';
  return 'idle';
 }
+const boneMatScratch=new Array(BONE_NAMES.length);
 function updateRig(state,unit,model,view,key){
  const dt=Math.max(.004,Math.min(.055,Number(view.frameDt)||.016));
  const id=weaponId(unit,model);
@@ -17396,13 +17705,14 @@ function updateRig(state,unit,model,view,key){
  const clip=chooseClip(state,unit,model,dt);
  if(clip!==state.clip){state.clip=clip;state.clipTime=0;}
  state.clipTime+=dt;
- const timing=ANIMATIONS[clip];
- const t=timing.loop?state.clipTime%seconds(clip):Math.min(state.clipTime,seconds(clip));
+ const timing=ANIMATIONS[clip],dur=seconds(clip);
+ const t=timing.loop?state.clipTime%dur:Math.min(state.clipTime,dur);
  const pose=poseFor(clip,t),matrix=matrices(pose);
+ for(let b=0;b<BONE_NAMES.length;b++)boneMatScratch[b]=matrix[BONE_NAMES[b]];
  const src=state.asset.mesh,srcP=src.p,srcN=src.n,groups=src.group;
  const outP=state.p,outN=state.n;
- for(let i=0;i<groups.length;i++){
-  const m=matrix[BONE_NAMES[groups[i]]],j=i*3,x=srcP[j],y=srcP[j+1],z=srcP[j+2],nx=srcN[j],ny=srcN[j+1],nz=srcN[j+2];
+ for(let i=0,len=groups.length;i<len;i++){
+  const m=boneMatScratch[groups[i]],j=i*3,x=srcP[j],y=srcP[j+1],z=srcP[j+2],nx=srcN[j],ny=srcN[j+1],nz=srcN[j+2];
   outP[j]=m[0]*x+m[4]*y+m[8]*z+m[12];
   outP[j+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
   outP[j+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
@@ -17414,8 +17724,15 @@ function updateRig(state,unit,model,view,key){
  state.geo.attributes.position.needsUpdate=true;
  state.geo.attributes.normal.needsUpdate=true;
  const px=Number(unit?.x)||0,pz=Number(unit?.y)||0;
- const center=view.groundHeight(px,pz),left=view.groundHeight(px-16,pz),right=view.groundHeight(px+16,pz);
- const floor=Math.max(center,left,right);
+ const tState=view.T?.state,tRev=tState?.rev;
+ let floor;
+ if(state.lastFloorState===tState&&state.lastFloorRev===tRev&&state.lastX===px&&state.lastZ===pz){
+  floor=state.lastFloor;
+ }else{
+  const center=view.groundHeight(px,pz),left=view.groundHeight(px-16,pz),right=view.groundHeight(px+16,pz);
+  floor=center>left?(center>right?center:right):(left>right?left:right);
+  state.lastFloorState=tState;state.lastFloorRev=tRev;state.lastFloor=floor;
+ }
  const lift=Math.max(0,Number(unit?.jumpHeight)||0);
  model.root.position.y=Math.max(floor,Number(model.smoothY)||floor)+lift;
  model.root.scale.y=model.root.scale.x;
